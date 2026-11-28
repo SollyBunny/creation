@@ -25,19 +25,9 @@ export const fire = [
 ];
 export const speech = loadImg("speech.png");
 
-// Exported timeline frames of PlankStandGraphic / PlankWalkGraphic /
-// PlankJumpGraphic from the original SWF (sprites 141, 129, 138).
-export const plank = {
-    stand: loadSeq("plank/stand", 1),
-    walk: loadSeq("plank/walk", 17),
-    jump: loadSeq("plank/jump", 16),
-    // Pixel inside each frame that matches the character's (0, 0) point.
-    origin: {
-        stand: [61.75, 138.6],
-        walk: [71.5, 142.47],
-        jump: [78.25, 139.35],
-    },
-};
+// The plank is drawn from SWF shape paths and morphs at runtime; see
+// plank-render.mjs. The exported PNG frames in assets/plank are reference
+// exports and are not loaded by the game.
 
 export const mat = {
     grass: loadImg("100_GrassBitmapData_GrassBitmapData.jpg"),

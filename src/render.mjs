@@ -1,5 +1,5 @@
-import { plank, face, fire, speech } from "./assets.mjs";
-import { FACE_TRANSFORMS } from "./face-data.mjs";
+import { face, fire, speech } from "./assets.mjs";
+import { drawPlank, advanceFrame, PLANK_FPS, STATE_FRAMES } from "./plank-render.mjs";
 
 /** @type {HTMLCanvasElement} */
 const can = document.getElementById("canvas");
@@ -50,74 +50,68 @@ window.requestAnimationFrame(frame);
 //
 // The player graphic (`§;J§.§<5§`) keeps three MovieClips: stand (1 frame),
 // walk (17 frames, looping) and jump (16 frames, stopping on the last one).
-// They are played at 30 fps and scaled by 0.5, with scaleX negated when the
-// plank faces left. The frame images below are exports of those timelines.
-//
-// The face is deliberately NOT part of the frame drawing: the original puts
-// an avatar Bitmap inside `body.face`, so we cover the baked-in face and draw
-// the face image separately with the exact transform it has in that frame.
-// That makes it replaceable with any image.
-// ---------------------------------------------------------------------------
+// The clips use morph shapes for the arms and legs, so they are reconstructed
+// from the SWF's paths and drawn at runtime (see plank-render.mjs). The
+// timeline position is continuous: frames and morph ratios are interpolated
+// rather than snapped to a 30 fps grid. scaleX is negated when facing left.
 
-const FPS = 30;
-const FRAME_MS = 1000 / FPS;
 const PLAYER_SCALE = 0.5;
-
-const STATES = {
-    stand: { frames: plank.stand, origin: plank.origin.stand, loop: true },
-    walk: { frames: plank.walk, origin: plank.origin.walk, loop: true },
-    jump: { frames: plank.jump, origin: plank.origin.jump, loop: false },
-};
 
 function ready(img) {
     return img && img.complete && img.naturalWidth > 0;
 }
 
+// The morph ratios in the SWF are eased per frame, so a transition must replay
+// the real frames rather than interpolate linearly. Walk's neutral pose is its
+// last frame (shapes 125-128, the morph start pose); jump's raised pose is its
+// last frame (shapes 134-137). Returning from jump plays its morphs backwards
+// to frame 1; returning from walk plays forwards to frame 17.
+function transitionTarget(from, framePos) {
+    return from === "walk" ? STATE_FRAMES.walk - 1 : 0;
+}
+
 function advanceAnimation(player, delta) {
     if (player.animState !== player.state) {
+        const from = player.animState;
+        if (from && from !== "stand") {
+            const target = transitionTarget(from, player.framePos);
+            if (Math.abs(target - player.framePos) > 0.01) {
+                player.transition = {
+                    from,
+                    framePos: player.framePos,
+                    target,
+                    dir: from === "walk" ? 1 : -1,
+                };
+            }
+        }
         player.animState = player.state;
-        player.animFrame = 0;
-        player.animTime = 0;
+        player.framePos = 0;
     }
-    const def = STATES[player.state] || STATES.stand;
-    player.animTime += delta;
-    const steps = Math.floor(player.animTime / FRAME_MS);
-    if (steps > 0) {
-        player.animTime -= steps * FRAME_MS;
-        player.animFrame = def.loop
-            ? (player.animFrame + steps) % def.frames.length
-            : Math.min(player.animFrame + steps, def.frames.length - 1);
+
+    if (player.transition) {
+        const tr = player.transition;
+        tr.framePos += tr.dir * delta * PLANK_FPS / 1000;
+        if ((tr.dir > 0 && tr.framePos >= tr.target) ||
+            (tr.dir < 0 && tr.framePos <= tr.target)) {
+            player.transition = null;
+        }
+        return;
     }
+
+    player.framePos = advanceFrame(player.framePos, player.state, delta);
 }
 
 function renderPlayer(player) {
-    const def = STATES[player.state] || STATES.stand;
-    const index = player.animFrame || 0;
-    const img = def.frames[index] || def.frames[0];
-
     ctx.save();
     ctx.translate(player.x, player.y);
     // scaleX = ±scale, scaleY = scale in the original's `setState`.
     ctx.scale(PLAYER_SCALE * (player.facing < 0 ? -1 : 1), PLAYER_SCALE);
 
-    if (ready(img)) {
-        ctx.drawImage(img, -def.origin[0], -def.origin[1]);
-    }
-
-    // `body.face` transform for this frame, recovered from the SWF.
-    const t = (FACE_TRANSFORMS[player.state] || FACE_TRANSFORMS.stand)[index] ||
-        FACE_TRANSFORMS.stand[0];
-    ctx.save();
-    ctx.transform(t[0], t[1], t[2], t[3], t[4], t[5]);
-    // Hide the face that came baked into the exported frame. The original
-    // face graphic is an opaque #ffffcc rectangle, so this matches exactly.
-    ctx.fillStyle = "#ffffcc";
-    ctx.fillRect(-1, -1, 42, 42);
-    const faceImg = player.face || face;
-    if (ready(faceImg)) {
-        ctx.drawImage(faceImg, 0, 0, 40, 40);
-    }
-    ctx.restore();
+    // The avatar Bitmap is a child of `body.face` in the original; drawPlank
+    // substitutes it for the default face shape while walking the timelines.
+    const showState = player.transition ? player.transition.from : player.state;
+    const showFrame = player.transition ? player.transition.framePos : player.framePos;
+    drawPlank(ctx, showState, showFrame, player.face || face);
 
     ctx.restore();
 
@@ -148,7 +142,7 @@ function renderPlayer(player) {
 
 const FIRE_OPACITY = 0.3;
 const FIRE_FADE_MS = 200;
-const FIRE_FRAME_MS = FRAME_MS * 3;
+const FIRE_FRAME_MS = (1000 / PLANK_FPS) * 3;
 const FIRE_PARTICLE_LIFE = 500;
 
 const particles = [];
@@ -298,8 +292,8 @@ const player = {
     speech: null,
     face: null,
     animState: null,
-    animFrame: 0,
-    animTime: 0,
+    framePos: 0,
+    transition: null,
 };
 player.x = can.width / 2;
 player.y = groundY();
