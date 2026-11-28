@@ -1,5 +1,6 @@
 import { frameTiming, tickFrame } from "./frame-timing.mjs";
 import { renderPlayer, playerView } from "./render/player.mjs";
+import { FireSystem } from "./render/fire.mjs";
 
 export { frameTiming };
 
@@ -46,8 +47,10 @@ window.addEventListener("resize", () => {
 });
 
 const CONTROL_KEYS = new Set([
-    "a", "d", "w", "s", " ", "arrowleft", "arrowright", "arrowup", "arrowdown",
+    "a", "d", "w", "s", "f", " ", "arrowleft", "arrowright", "arrowup", "arrowdown",
 ]);
+
+const fire = new FireSystem();
 
 window.addEventListener("keydown", (event) => {
     const key = event.key.toLowerCase();
@@ -98,6 +101,7 @@ function frame() {
     const delta = tickFrame();
     window.requestAnimationFrame(frame);
     updatePlayer(delta);
+    fire.update(delta, keys.has("f"), player.x, player.y, player.flipped ? -1 : 1);
 
     ctx.fillStyle = "#1b1e24";
     ctx.fillRect(0, 0, can.width, can.height);
@@ -113,6 +117,7 @@ function frame() {
     ctx.stroke();
 
     renderPlayer(ctx, player);
+    fire.draw(ctx, player.x, player.y);
 
     // NameHolderGraphic is attached to the player, not to the scaled clip.
     ctx.save();
@@ -133,7 +138,7 @@ function frame() {
     ctx.font = "12px sans-serif";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.fillText("A / D — walk     W / Space — jump     S — fast fall", 14, 12);
+    ctx.fillText("A / D — walk     W / Space — jump     S — fast fall     F — fire", 14, 12);
     ctx.fillText(
         `${view.state}  frame ${view.frame + 1}/${view.total}${view.mode === "play" ? "" : `  (${view.mode})`}`,
         14, 32,
