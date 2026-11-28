@@ -11,17 +11,3 @@ body {
     width: 100vw;
     height: 100vh;
 }
-
-@font-face {
-    font-family: "Insignia LT Std";
-    src: url("./assets/106_Insignia LT Std.ttf") format("truetype");
-    font-weight: normal;
-    font-style: normal;
-}
-
-@font-face {
-    font-family: "Bitstream Vera Sans";
-    src: url("./assets/13_Bitstream Vera Sans.ttf") format("truetype");
-    font-weight: normal;
-    font-style: normal;
-}
