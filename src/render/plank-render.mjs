@@ -7,7 +7,7 @@ import { FRAMES, MORPHS, PATHS, PLANK_FPS, STATE_FRAMES } from "./plank-data.mjs
 export { PLANK_FPS, STATE_FRAMES };
 
 const FRAME_MS = 1000 / PLANK_FPS;
-const SETTLE_FRAMES = 3; // limb morph between stand and an active clip
+const SETTLE_FRAMES = 2; // limb morph between stand and an active clip
 
 // --- SVG path handling ----------------------------------------------------
 

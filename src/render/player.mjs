@@ -7,7 +7,7 @@
 // Everything else (timeline position, transitions, facing) is internal state
 // kept per player object, so several players can be drawn independently.
 
-import { PlankAnimator, STATE_FRAMES } from "../plank-render.mjs";
+import { PlankAnimator, STATE_FRAMES } from "./plank-render.mjs";
 import { frameTiming } from "../frame-timing.mjs";
 
 const PLAYER_SCALE = 0.5;
