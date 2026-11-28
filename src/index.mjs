@@ -1,3 +1,4 @@
-import { frameTiming } from "./render.mjs";
+import { frameTiming } from "./frame-timing.mjs";
+import "./render.mjs";
 
 globalThis.frameTiming = frameTiming;

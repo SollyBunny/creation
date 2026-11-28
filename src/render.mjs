@@ -1,4 +1,7 @@
-import { PlankAnimator, PLANK_FPS, STATE_FRAMES } from "./plank-render.mjs";
+import { frameTiming, tickFrame } from "./frame-timing.mjs";
+import { renderPlayer, playerView } from "./player-render.mjs";
+
+export { frameTiming };
 
 /** @type {HTMLCanvasElement} */
 const can = document.getElementById("canvas");
@@ -14,47 +17,30 @@ function resize() {
 resize();
 window.addEventListener("resize", resize);
 
-export const frameTiming = {};
-frameTiming.timeNow = performance.now();
-frameTiming.windowMaxDelta = 0;
-frameTiming.windowFrames = 0;
-frameTiming.windowLastReset = frameTiming.timeNow;
 function frame() {
-    frameTiming.timeLast = frameTiming.timeNow;
-    frameTiming.timeNow = performance.now();
-    frameTiming.delta = frameTiming.timeNow - frameTiming.timeLast;
-
-    const secondsSinceLastReset = (frameTiming.timeNow - frameTiming.windowLastReset) / 1000;
-    if (secondsSinceLastReset >= 1) {
-        if (isFinite(secondsSinceLastReset)) {
-            frameTiming.fpsAvg = frameTiming.windowFrames / secondsSinceLastReset;
-            frameTiming.fpsMin = 1000 / frameTiming.windowMaxDelta;
-        }
-        frameTiming.windowMaxDelta = 0;
-        frameTiming.windowFrames = 0;
-        frameTiming.windowLastReset = frameTiming.timeNow;
-    }
-    frameTiming.windowMaxDelta = Math.max(frameTiming.delta, frameTiming.windowMaxDelta);
-    frameTiming.windowFrames += 1;
-
-    frameTiming.delta = Math.min(frameTiming.delta, 1000 / 5);
-
+    const delta = tickFrame();
     window.requestAnimationFrame(frame);
-    draw(frameTiming.delta);
+    draw(delta);
 }
 window.requestAnimationFrame(frame);
 
 // ---------------------------------------------------------------------------
-// Demo: three isolated states and a fourth panel that cycles the transitions.
-// All timelines advance from elapsed milliseconds, never from rAF tick count.
+// Demo: three isolated states and two transition loops. Every player is just
+// { x, y, walking, jumping, flipped }; all animation state lives in the
+// renderer, driven by elapsed time from the shared clock.
 // ---------------------------------------------------------------------------
 
-const anims = {
-    stand: new PlankAnimator("stand"),
-    walk: new PlankAnimator("walk"),
-    jump: new PlankAnimator("stand"),
-    transitions: new PlankAnimator("stand"),
+function makePlayer() {
+    return { x: 0, y: 0, walking: false, jumping: false, flipped: false };
+}
+
+const players = {
+    stand: makePlayer(),
+    walk: makePlayer(),
+    jump: makePlayer(),
+    transitions: makePlayer(),
 };
+players.walk.walking = true;
 
 let jumpPhase = "stand";
 let jumpTime = 0;
@@ -62,38 +48,26 @@ let walkPhase = "stand";
 let walkTime = 0;
 
 function driveDemo(delta) {
-    for (const anim of Object.values(anims)) anim.update(delta);
-
-    // Jump panel: stand → jump up and down → settle back to stand.
     jumpTime += delta;
-    const ja = anims.jump;
+    const jp = players.jump;
     if (jumpPhase === "stand" && jumpTime >= 900) {
-        ja.setState("jump");
+        jp.jumping = true;
         jumpPhase = "jump";
         jumpTime = 0;
-    } else if (jumpPhase === "jump"
-        && ja.state === "jump" && ja.frame === STATE_FRAMES.jump - 1
-        && jumpTime >= 350) {
-        ja.setState("stand");
-        jumpPhase = "settle";
-        jumpTime = 0;
-    } else if (jumpPhase === "settle" && !ja.transition && jumpTime >= 500) {
+    } else if (jumpPhase === "jump" && jumpTime >= 900) {
+        jp.jumping = false;
         jumpPhase = "stand";
         jumpTime = 0;
     }
 
-    // Transition panel: stand → walk → settle back to stand.
     walkTime += delta;
-    const wa = anims.transitions;
+    const wp = players.transitions;
     if (walkPhase === "stand" && walkTime >= 900) {
-        wa.setState("walk");
+        wp.walking = true;
         walkPhase = "walk";
         walkTime = 0;
     } else if (walkPhase === "walk" && walkTime >= 1800) {
-        wa.setState("stand");
-        walkPhase = "settle";
-        walkTime = 0;
-    } else if (walkPhase === "settle" && !wa.transition && walkTime >= 500) {
+        wp.walking = false;
         walkPhase = "stand";
         walkTime = 0;
     }
@@ -114,7 +88,7 @@ function panelRects() {
     return rects;
 }
 
-function drawPanel(rect, title, anim) {
+function drawPanel(rect, title, player) {
     ctx.fillStyle = "#262a33";
     ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
     ctx.strokeStyle = "#3d4350";
@@ -127,13 +101,13 @@ function drawPanel(rect, title, anim) {
     ctx.textBaseline = "top";
     ctx.fillText(title, rect.x + 14, rect.y + 12);
 
-    const v = anim.visible;
+    const view = playerView(player);
     ctx.fillStyle = "#8d96a6";
     ctx.font = "12px sans-serif";
     ctx.fillText(
-        v.mode === "enter" ? `stand → ${anim.transition.state}  entering`
-            : v.mode === "settle" ? `${v.state} → stand  settling`
-                : `${v.state}  frame ${v.frame + 1}/${STATE_FRAMES[v.state]}`,
+        view.mode === "enter" ? `stand → ${view.state}  entering`
+            : view.mode === "settle" ? `${view.state} → stand  settling`
+                : `${view.state}  frame ${view.frame + 1}/${view.total}`,
         rect.x + 14, rect.y + 34,
     );
 
@@ -144,31 +118,30 @@ function drawPanel(rect, title, anim) {
     ctx.lineTo(rect.x + rect.w - 12, floor + 0.5);
     ctx.stroke();
 
-    const scale = Math.min(1.5, (rect.h - 90) / 175, (rect.w - 40) / 125);
+    const zoom = Math.min(2.6, (rect.h - 90) / 70, (rect.w - 40) / 62);
     ctx.save();
     ctx.translate(rect.x + rect.w / 2, floor);
-    ctx.scale(scale, scale);
-    ctx.translate(12, -5);
-    anim.draw(ctx);
+    ctx.scale(zoom, zoom);
+    renderPlayer(ctx, player);
     ctx.restore();
 }
 
-function draw(delta) {
-    driveDemo(delta);
+function draw() {
+    driveDemo(frameTiming.delta ?? 0);
 
     ctx.fillStyle = "#1b1e24";
     ctx.fillRect(0, 0, can.width, can.height);
 
     const rects = panelRects();
-    drawPanel(rects[0], "STAND", anims.stand);
-    drawPanel(rects[1], "WALK — 17 frames, loops", anims.walk);
-    drawPanel(rects[2], "JUMP TRANSITION — stand → jump → stand", anims.jump);
-    drawPanel(rects[3], "WALK TRANSITION — stand → walk → stand", anims.transitions);
+    drawPanel(rects[0], "STAND", players.stand);
+    drawPanel(rects[1], "WALK — 17 frames, loops", players.walk);
+    drawPanel(rects[2], "JUMP TRANSITION — stand → jump → stand", players.jump);
+    drawPanel(rects[3], "WALK TRANSITION — stand → walk → stand", players.transitions);
 
     ctx.fillStyle = "#6f7887";
     ctx.font = "11px sans-serif";
     ctx.textAlign = "right";
     ctx.textBaseline = "bottom";
     const fps = isFinite(frameTiming.fpsAvg) ? frameTiming.fpsAvg.toFixed(1) : "--";
-    ctx.fillText(`${PLANK_FPS} SWF fps  ·  display ${fps} fps`, can.width - 14, can.height - 6);
+    ctx.fillText(`30 SWF fps  ·  display ${fps} fps`, can.width - 14, can.height - 6);
 }

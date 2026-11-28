@@ -260,7 +260,7 @@ function jointInfo(frame, limbs) {
 }
 
 /** Morph every primitive of `source` into `target` over t (0 → 1). */
-function drawBlend(ctx, source, target, t, srcState, dstState) {
+function drawBlend(ctx, source, target, t, srcState, dstState, jointCache) {
     const srcLimbs = limbInfo(source, srcState);
     const dstLimbs = limbInfo(target, dstState);
     const dstLimbByRole = new Map();
@@ -271,6 +271,13 @@ function drawBlend(ctx, source, target, t, srcState, dstState) {
     }
     const srcJoints = jointInfo(source, srcLimbs);
     const dstJoints = jointInfo(target, dstLimbs);
+    if (jointCache) {
+        for (let i = 0; i < dstJoints.length; i++) {
+            if (!dstJoints[i] || !jointCache[i]) continue;
+            const { slot, epIndex, offset, layer } = jointCache[i];
+            Object.assign(dstJoints[i], { slot, epIndex, offset, layer });
+        }
+    }
     const dstJointByRole = new Map();
     for (const j of dstJoints) if (j) dstJointByRole.set(`${j.slot}:${j.layer}`, j);
 
@@ -349,8 +356,13 @@ function drawSettle(ctx, fromState, fromFrame, t) {
     drawBlend(ctx, FRAMES[fromState][fromFrame], FRAMES.stand[0], t, fromState, "stand");
 }
 
-function drawEnter(ctx, toState, t) {
-    drawBlend(ctx, FRAMES.stand[0], FRAMES[toState][0], t, "stand", toState);
+function jointRoles(frame, state) {
+    return jointInfo(frame, limbInfo(frame, state))
+        .map((j) => j && ({ slot: j.slot, epIndex: j.epIndex, offset: j.offset, layer: j.layer }));
+}
+
+function drawEnter(ctx, toState, frame, t, jointCache) {
+    drawBlend(ctx, FRAMES.stand[0], FRAMES[toState][frame], t, "stand", toState, jointCache);
 }
 
 /** Draw one exact SWF frame of a state into ctx (already translated/scaled). */
@@ -388,9 +400,14 @@ export class PlankAnimator {
             }
             return;
         }
-        // Only walking eases in from stand; jumping starts on its first frame.
-        if (this.state === "stand" && !this.transition && next === "walk") {
-            this.transition = { stage: "enter", state: next, t: 0 };
+        if (this.state === "stand" && !this.transition) {
+            this.transition = {
+                stage: "enter",
+                state: next,
+                frame: 0,
+                t: 0,
+                jointCache: jointRoles(FRAMES[next][0], next),
+            };
             return;
         }
         this.transition = null;
@@ -416,11 +433,19 @@ export class PlankAnimator {
                 else tr.stage = "settle";
                 return;
             }
+            if (tr.stage === "enter") {
+                // The incoming clip plays while the stand pose eases into it,
+                // so the nail/body motion is part of the animation itself.
+                const count = STATE_FRAMES[tr.state] || 1;
+                tr.frame = tr.state === "walk"
+                    ? (tr.frame + 1) % count
+                    : Math.min(tr.frame + 1, count - 1);
+            }
             tr.t += 1 / SETTLE_FRAMES;
             if (tr.t >= 1) {
                 if (tr.stage === "enter") {
                     this.state = tr.state;
-                    this.frame = 0;
+                    this.frame = tr.frame;
                 } else {
                     this.state = "stand";
                     this.frame = 0;
@@ -443,11 +468,7 @@ export class PlankAnimator {
     get visible() {
         if (this.transition) {
             const tr = this.transition;
-            return {
-                state: tr.stage === "enter" ? "stand" : tr.state,
-                frame: tr.frame ?? 0,
-                mode: tr.stage,
-            };
+            return { state: tr.state, frame: tr.frame ?? 0, mode: tr.stage };
         }
         return { state: this.state, frame: this.frame, mode: "play" };
     }
@@ -459,7 +480,7 @@ export class PlankAnimator {
             return;
         }
         if (tr && tr.stage === "enter") {
-            drawEnter(ctx, tr.state, tr.t);
+            drawEnter(ctx, tr.state, tr.frame, tr.t, tr.jointCache);
             return;
         }
         const v = this.visible;
