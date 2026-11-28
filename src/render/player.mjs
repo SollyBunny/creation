@@ -7,21 +7,21 @@
 // Everything else (timeline position, transitions, facing) is internal state
 // kept per player object, so several players can be drawn independently.
 
-import { PlankAnimator, STATE_FRAMES } from "./plank-render.mjs";
-import { frameTiming } from "./frame-timing.mjs";
+import { PlankAnimator, STATE_FRAMES } from "../plank-render.mjs";
+import { frameTiming } from "../frame-timing.mjs";
 
 const PLAYER_SCALE = 0.5;
-const FOOT_CENTRE = [12, -5];
+const FOOT_CENTRE = [12, 0];
 
 const animators = new WeakMap();
 
 function animatorFor(player) {
-    let anim = animators.get(player);
-    if (!anim) {
-        anim = { clip: new PlankAnimator("stand"), last: "stand" };
-        animators.set(player, anim);
+    let clip = animators.get(player);
+    if (!clip) {
+        clip = new PlankAnimator("stand");
+        animators.set(player, clip);
     }
-    return anim;
+    return clip;
 }
 
 function desiredState(player) {
@@ -31,19 +31,19 @@ function desiredState(player) {
 }
 
 function advance(player) {
-    const anim = animatorFor(player);
+    const clip = animatorFor(player);
     const next = desiredState(player);
-    if (next !== anim.last) {
-        anim.clip.setState(next);
-        anim.last = next;
-    }
-    anim.clip.update(frameTiming.delta ?? 0);
-    return anim.clip;
+    const current = clip.transition
+        ? (clip.transition.stage === "settle" ? "stand" : clip.transition.state)
+        : clip.state;
+    if (next !== current) clip.setState(next);
+    clip.update(frameTiming.delta ?? 0);
+    return clip;
 }
 
 /** Describe the timeline currently being drawn (for labels/debugging). */
 export function playerView(player) {
-    const clip = animatorFor(player).clip;
+    const clip = animatorFor(player);
     const v = clip.visible;
     return {
         state: v.state,

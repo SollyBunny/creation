@@ -1,5 +1,5 @@
 import { frameTiming, tickFrame } from "./frame-timing.mjs";
-import { renderPlayer, playerView } from "./player-render.mjs";
+import { renderPlayer, playerView } from "./render/player.mjs";
 
 export { frameTiming };
 
@@ -10,138 +10,122 @@ if (!ctx) {
     alert("Failed to create draw context");
 }
 
+function groundY() {
+    return can.height - 70;
+}
+
 function resize() {
     can.width = window.innerWidth;
     can.height = window.innerHeight;
 }
+
+// The player is only these four controlling variables; movement state lives
+// in this scene, while timeline/transition state lives in the renderer.
+const player = {
+    x: 0,
+    y: 0,
+    walking: false,
+    jumping: false,
+    flipped: false,
+};
+let vy = 0;
+let onGround = true;
+let walkGrace = 0;
+const keys = new Set();
+const WALK_GRACE_MS = 50;
+
 resize();
-window.addEventListener("resize", resize);
+player.x = can.width / 2;
+player.y = groundY();
+window.addEventListener("resize", () => {
+    resize();
+    if (onGround) player.y = groundY();
+    player.x = Math.max(30, Math.min(can.width - 30, player.x));
+});
+
+const CONTROL_KEYS = new Set([
+    "a", "d", "w", "s", " ", "arrowleft", "arrowright", "arrowup", "arrowdown",
+]);
+
+window.addEventListener("keydown", (event) => {
+    const key = event.key.toLowerCase();
+    if (CONTROL_KEYS.has(key)) event.preventDefault();
+    if ((key === "w" || key === " " || key === "arrowup")
+        && onGround && !event.repeat) {
+        vy = -310;
+        onGround = false;
+    }
+    keys.add(key);
+});
+window.addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
+window.addEventListener("blur", () => keys.clear());
+
+function updatePlayer(delta) {
+    const dt = Math.min(delta, 100) / 1000;
+    const left = keys.has("a") || keys.has("arrowleft");
+    const right = keys.has("d") || keys.has("arrowright");
+    const dir = Number(right) - Number(left);
+
+    // Keep the walk clip running through brief taps and direction swaps.
+    if (dir !== 0) {
+        walkGrace = WALK_GRACE_MS;
+        player.flipped = dir < 0;
+    } else {
+        walkGrace = Math.max(0, walkGrace - delta);
+    }
+    player.walking = walkGrace > 0;
+    player.x += dir * 150 * dt;
+
+    if (keys.has("s") || keys.has("arrowdown")) {
+        if (!onGround) vy += 900 * dt;
+    }
+    if (!onGround) {
+        vy += 900 * dt;
+        player.y += vy * dt;
+        if (player.y >= groundY()) {
+            player.y = groundY();
+            vy = 0;
+            onGround = true;
+        }
+    }
+    player.jumping = !onGround;
+    player.x = Math.max(30, Math.min(can.width - 30, player.x));
+}
 
 function frame() {
     const delta = tickFrame();
     window.requestAnimationFrame(frame);
-    draw(delta);
-}
-window.requestAnimationFrame(frame);
-
-// ---------------------------------------------------------------------------
-// Demo: three isolated states and two transition loops. Every player is just
-// { x, y, walking, jumping, flipped }; all animation state lives in the
-// renderer, driven by elapsed time from the shared clock.
-// ---------------------------------------------------------------------------
-
-function makePlayer() {
-    return { x: 0, y: 0, walking: false, jumping: false, flipped: false };
-}
-
-const players = {
-    stand: makePlayer(),
-    walk: makePlayer(),
-    jump: makePlayer(),
-    transitions: makePlayer(),
-};
-players.walk.walking = true;
-
-let jumpPhase = "stand";
-let jumpTime = 0;
-let walkPhase = "stand";
-let walkTime = 0;
-
-function driveDemo(delta) {
-    jumpTime += delta;
-    const jp = players.jump;
-    if (jumpPhase === "stand" && jumpTime >= 900) {
-        jp.jumping = true;
-        jumpPhase = "jump";
-        jumpTime = 0;
-    } else if (jumpPhase === "jump" && jumpTime >= 900) {
-        jp.jumping = false;
-        jumpPhase = "stand";
-        jumpTime = 0;
-    }
-
-    walkTime += delta;
-    const wp = players.transitions;
-    if (walkPhase === "stand" && walkTime >= 900) {
-        wp.walking = true;
-        walkPhase = "walk";
-        walkTime = 0;
-    } else if (walkPhase === "walk" && walkTime >= 1800) {
-        wp.walking = false;
-        walkPhase = "stand";
-        walkTime = 0;
-    }
-}
-
-function panelRects() {
-    const cols = can.width >= 900 ? 2 : 1;
-    const rows = Math.ceil(4 / cols);
-    const pad = 14;
-    const gap = 12;
-    const w = (can.width - pad * 2 - gap * (cols - 1)) / cols;
-    const h = (can.height - pad * 2 - gap * (rows - 1)) / rows;
-    const rects = [];
-    for (let i = 0; i < 4; i++) {
-        const c = i % cols, r = Math.floor(i / cols);
-        rects.push({ x: pad + c * (w + gap), y: pad + r * (h + gap), w, h });
-    }
-    return rects;
-}
-
-function drawPanel(rect, title, player) {
-    ctx.fillStyle = "#262a33";
-    ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
-    ctx.strokeStyle = "#3d4350";
-    ctx.lineWidth = 1;
-    ctx.strokeRect(rect.x + 0.5, rect.y + 0.5, rect.w - 1, rect.h - 1);
-
-    ctx.fillStyle = "#e8ebf0";
-    ctx.font = "bold 15px sans-serif";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillText(title, rect.x + 14, rect.y + 12);
-
-    const view = playerView(player);
-    ctx.fillStyle = "#8d96a6";
-    ctx.font = "12px sans-serif";
-    ctx.fillText(
-        view.mode === "enter" ? `stand → ${view.state}  entering`
-            : view.mode === "settle" ? `${view.state} → stand  settling`
-                : `${view.state}  frame ${view.frame + 1}/${view.total}`,
-        rect.x + 14, rect.y + 34,
-    );
-
-    const floor = rect.y + rect.h - 34;
-    ctx.strokeStyle = "#4a5160";
-    ctx.beginPath();
-    ctx.moveTo(rect.x + 12, floor + 0.5);
-    ctx.lineTo(rect.x + rect.w - 12, floor + 0.5);
-    ctx.stroke();
-
-    const zoom = Math.min(2.6, (rect.h - 90) / 70, (rect.w - 40) / 62);
-    ctx.save();
-    ctx.translate(rect.x + rect.w / 2, floor);
-    ctx.scale(zoom, zoom);
-    renderPlayer(ctx, player);
-    ctx.restore();
-}
-
-function draw() {
-    driveDemo(frameTiming.delta ?? 0);
+    updatePlayer(delta);
 
     ctx.fillStyle = "#1b1e24";
     ctx.fillRect(0, 0, can.width, can.height);
 
-    const rects = panelRects();
-    drawPanel(rects[0], "STAND", players.stand);
-    drawPanel(rects[1], "WALK — 17 frames, loops", players.walk);
-    drawPanel(rects[2], "JUMP TRANSITION — stand → jump → stand", players.jump);
-    drawPanel(rects[3], "WALK TRANSITION — stand → walk → stand", players.transitions);
+    const floor = groundY();
+    ctx.fillStyle = "#2b303a";
+    ctx.fillRect(0, floor, can.width, can.height - floor);
+    ctx.strokeStyle = "#4a5160";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, floor + 1);
+    ctx.lineTo(can.width, floor + 1);
+    ctx.stroke();
 
-    ctx.fillStyle = "#6f7887";
-    ctx.font = "11px sans-serif";
+    renderPlayer(ctx, player);
+
+    const view = playerView(player);
+    ctx.fillStyle = "#8d96a6";
+    ctx.font = "12px sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText("A / D — walk     W / Space — jump     S — fast fall", 14, 12);
+    ctx.fillText(
+        `${view.state}  frame ${view.frame + 1}/${view.total}${view.mode === "play" ? "" : `  (${view.mode})`}`,
+        14, 32,
+    );
+
+    const fps = (value) => isFinite(value) ? value.toFixed(1) : "--";
     ctx.textAlign = "right";
-    ctx.textBaseline = "bottom";
-    const fps = isFinite(frameTiming.fpsAvg) ? frameTiming.fpsAvg.toFixed(1) : "--";
-    ctx.fillText(`30 SWF fps  ·  display ${fps} fps`, can.width - 14, can.height - 6);
+    ctx.fillText(`avg ${fps(frameTiming.fpsAvg)} fps`, can.width - 14, 12);
+    ctx.fillText(`min ${fps(frameTiming.fpsMin)} fps`, can.width - 14, 32);
 }
+window.requestAnimationFrame(frame);

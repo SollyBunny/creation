@@ -7,7 +7,7 @@ import { FRAMES, MORPHS, PATHS, PLANK_FPS, STATE_FRAMES } from "./plank-data.mjs
 export { PLANK_FPS, STATE_FRAMES };
 
 const FRAME_MS = 1000 / PLANK_FPS;
-const SETTLE_FRAMES = 6; // limb morph from the final active pose into stand
+const SETTLE_FRAMES = 3; // limb morph between stand and an active clip
 
 // --- SVG path handling ----------------------------------------------------
 
@@ -231,28 +231,41 @@ function limbInfo(frame, state) {
     return out;
 }
 
-function jointInfo(frame, limbs) {
-    const layers = {};
+// Joints are always placed in the same order: three copies of each limb tip,
+// then three for the head. Nearest-limb matching swaps them on some frames,
+// so the role comes from the placement index instead.
+const STAND_JOINT_ROLES = [
+    "leg2", "leg2", "leg2",
+    "leg1", "leg1", "leg1",
+    "arm1", "arm1", "arm1",
+    "arm2", "arm2", "arm2",
+    "head", "head", "head",
+];
+const ACTIVE_JOINT_ROLES = [
+    "arm1", "arm1", "arm1",
+    "arm2", "arm2", "arm2",
+    "leg1", "leg1", "leg1",
+    "leg2", "leg2", "leg2",
+    "head", "head", "head",
+];
+
+function jointInfo(frame, limbs, state) {
+    const roles = state === "stand" ? STAND_JOINT_ROLES : ACTIVE_JOINT_ROLES;
+    const byRole = new Map(limbs.map((l) => [`${l.slot}:${l.layer}`, l]));
     const occurrences = {};
     return frame.map((p) => {
         if (p.c !== 102) return null;
         const occ = occurrences[102] || 0;
         occurrences[102] = occ + 1;
-        const pos = [p.m[4], p.m[5]];
-        let best = null, slot = "head", epIndex = 0, dist = Infinity;
-        for (const limb of limbs) {
-            limbEndPoints(limb.cmds, limb.m).forEach((point, i) => {
-                const d = Math.hypot(pos[0] - point[0], pos[1] - point[1]);
-                if (d < dist) { dist = d; best = point; slot = limb.slot; epIndex = i; }
-            });
-        }
-        const layer = layers[slot] || 0;
-        layers[slot] = layer + 1;
+        const slot = roles[occ] || "head";
+        const epIndex = slot === "head" ? 0 : 1;
+        const limb = byRole.get(`${slot}:${occ % 2}`) || byRole.get(`${slot}:0`);
+        const end = limb ? limbEndPoints(limb.cmds, limb.m)[epIndex] : null;
         return {
-            slot: dist < 14 ? slot : "head",
+            slot,
             epIndex,
-            offset: best ? [pos[0] - best[0], pos[1] - best[1]] : [0, 0],
-            layer,
+            offset: end ? [p.m[4] - end[0], p.m[5] - end[1]] : [0, 0],
+            layer: occ % 3,
             key: `102:${occ}`,
             prim: p,
         };
@@ -269,8 +282,8 @@ function drawBlend(ctx, source, target, t, srcState, dstState, jointCache) {
         if (src) l.cmds = orientCommands(l.cmds, l.m, src.cmds, src.m);
         dstLimbByRole.set(`${l.slot}:${l.layer}`, l);
     }
-    const srcJoints = jointInfo(source, srcLimbs);
-    const dstJoints = jointInfo(target, dstLimbs);
+    const srcJoints = jointInfo(source, srcLimbs, srcState);
+    const dstJoints = jointInfo(target, dstLimbs, dstState);
     if (jointCache) {
         for (let i = 0; i < dstJoints.length; i++) {
             if (!dstJoints[i] || !jointCache[i]) continue;
@@ -357,7 +370,7 @@ function drawSettle(ctx, fromState, fromFrame, t) {
 }
 
 function jointRoles(frame, state) {
-    return jointInfo(frame, limbInfo(frame, state))
+    return jointInfo(frame, limbInfo(frame, state), state)
         .map((j) => j && ({ slot: j.slot, epIndex: j.epIndex, offset: j.offset, layer: j.layer }));
 }
 
@@ -388,13 +401,18 @@ export class PlankAnimator {
 
     setState(next) {
         if (!(next in STATE_FRAMES)) return;
+        // A settle must be allowed to finish; re-tapping a movement key must
+        // not restart the walk clip and keep it looping forever.
+        if (this.transition && this.transition.stage === "settle" && next !== "stand") return;
         if (next === "stand") {
             if (this.state !== "stand" && !this.transition) {
+                // Experimental: morph straight from the current pose into
+                // stand, without completing any of the outgoing clip.
                 this.transition = {
                     state: this.state,
                     frame: this.frame,
-                    target: STATE_FRAMES[this.state] - 1,
-                    stage: "finish",
+                    target: this.frame,
+                    stage: "settle",
                     t: 0,
                 };
             }

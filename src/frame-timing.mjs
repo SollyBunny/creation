@@ -8,8 +8,11 @@ export function tickFrame() {
     frameTiming.timeNow = performance.now();
     frameTiming.delta = frameTiming.timeNow - frameTiming.timeLast;
 
+    if (frameTiming.windowLastReset === undefined) {
+        frameTiming.windowLastReset = frameTiming.timeNow;
+    }
     const secondsSinceLastReset =
-        (frameTiming.timeNow - (frameTiming.windowLastReset ?? frameTiming.timeNow)) / 1000;
+        (frameTiming.timeNow - frameTiming.windowLastReset) / 1000;
     if (secondsSinceLastReset >= 1) {
         if (isFinite(secondsSinceLastReset)) {
             frameTiming.fpsAvg = frameTiming.windowFrames / secondsSinceLastReset;
