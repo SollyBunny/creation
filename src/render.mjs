@@ -21,6 +21,8 @@ function resize() {
 
 // The player is only these four controlling variables; movement state lives
 // in this scene, while timeline/transition state lives in the renderer.
+const PLAYER_NAME = "Phim70";
+
 const player = {
     x: 0,
     y: 0,
@@ -111,6 +113,20 @@ function frame() {
     ctx.stroke();
 
     renderPlayer(ctx, player);
+
+    // NameHolderGraphic is attached to the player, not to the scaled clip.
+    ctx.save();
+    ctx.translate(Math.round(player.x), Math.round(player.y + 10));
+    ctx.font = '14px "Bitstream Vera Sans", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = "#ffffffaa";
+    ctx.strokeText(PLAYER_NAME, 0, 0);
+    ctx.fillStyle = "#990066";
+    ctx.fillText(PLAYER_NAME, 0, 0);
+    ctx.restore();
 
     const view = playerView(player);
     ctx.fillStyle = "#8d96a6";
