@@ -11,7 +11,7 @@ const FAST_FALL = 180;
 const WALK_GRACE_MS = 50;
 
 // The body reaches two blocks out to either side of the player's centre.
-const BODY_HALF_WIDTH = 2;
+const BODY_HALF_WIDTH = 1.5;
 const MAX_STEP = 0.25; // sweep in small steps so walls can't be tunnelled through
 const LIFT_RATE = 30;  // blocks per second when rising out of a solid block
 const EPS = 1e-6;

@@ -48,29 +48,33 @@ void main() {
     vec2 fromCentre = frag - u_resolution * 0.5;
 
     // Everything is in block units: one block fills u_blockSize screen px.
+    // Snap once in texture-pixel space and derive both the block and the
+    // in-block texel from that single value. Deriving them from separately
+    // rounded floats (fract(x) / floor(x - cell)) makes a value that landed
+    // just below a boundary pick the previous block's last texture pixel —
+    // a 1 px shift that flickers as the camera moves between positions.
     vec2 blockF = u_camera + fromCentre / u_blockSize;
-    vec2 local = fract(blockF);
+    vec2 texel = floor(blockF * ${TILE_PX}.0 + 1e-3);
+    vec2 localPx = mod(texel, ${TILE_PX}.0);
 
     // Sky blocks are half size and follow the camera at a quarter of its speed.
     vec2 skyWorld = u_camera * 0.25 + fromCentre / (u_blockSize * 0.5);
-    vec2 skyBlockF = floor(skyWorld);
-    vec2 skyLocal = fract(skyWorld);
+    vec2 skyTexel = floor(skyWorld * ${TILE_PX}.0 + 1e-3);
+    vec2 skyBlockF = floor(skyTexel / ${TILE_PX}.0);
     ivec2 skySize = textureSize(u_sky, 0);
     ivec2 skyGrid = skySize / ${TILE_PX};
     ivec2 skyTile = ivec2(mod(skyBlockF, vec2(skyGrid)));
-    vec2 skyPx = vec2(skyTile * ${TILE_PX})
-               + clamp(floor(skyLocal * ${TILE_PX}.0), 0.0, ${TILE_PX - 1}.0) + 0.5;
+    vec2 skyPx = vec2(skyTile * ${TILE_PX}) + mod(skyTexel, ${TILE_PX}.0) + 0.5;
     vec3 color = texture(u_sky, skyPx / vec2(skySize)).rgb;
 
     // The world loops: wrap block coordinates into the world texture.
-    ivec2 block = ivec2(mod(blockF, vec2(u_worldSize)));
+    ivec2 block = ivec2(mod(floor(texel / ${TILE_PX}.0), vec2(u_worldSize)));
     int id = int(texelFetch(u_world, block, 0).r * 255.0 + 0.5);
     if (id > 0) {
         // Pick the atlas tile at this block's position. A world filled with one
         // material then shows the original 200x200 texture repeated.
         ivec2 tile = ivec2(mod(vec2(block), ${TILES_PER_SIDE}.0));
-        vec2 tilePx = vec2(tile * ${TILE_PX})
-                    + clamp(floor(local * ${TILE_PX}.0), 0.0, ${TILE_PX - 1}.0) + 0.5;
+        vec2 tilePx = vec2(tile * ${TILE_PX}) + localPx + 0.5;
         vec2 uv = tilePx / ${ATLAS_PX}.0;
         color = texture(u_materials, vec3(uv, float(id - 1))).rgb;
     }

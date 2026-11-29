@@ -24,6 +24,13 @@ function createWorld() {
     return makeWorld(256, 256, GROUND_Y);
 }
 
+/** Snap a block-space camera position to whole screen pixels, so the world
+ * texture is always sampled at the same sub-pixel phase and cannot flicker
+ * by one texel as the player moves between positions. */
+function snapCamera(value) {
+    return Math.round(value * BLOCK_SIZE) / BLOCK_SIZE;
+}
+
 /** World-block position to screen pixels. */
 function toScreen(x, y) {
     return {
@@ -50,14 +57,26 @@ window.addEventListener("resize", resize);
 // Block palette: the selected button is outlined in the name-text colour.
 let selectedBlock = Blocks.PLASMA;
 const paletteButtons = [...document.querySelectorAll("#palette button")];
-for (const button of paletteButtons) {
-    button.addEventListener("click", () => {
-        selectedBlock = Number(button.dataset.block);
-        for (const other of paletteButtons) {
-            other.classList.toggle("selected", other === button);
-        }
-    });
+
+function selectButton(button) {
+    selectedBlock = Number(button.dataset.block);
+    for (const other of paletteButtons) {
+        other.classList.toggle("selected", other === button);
+    }
 }
+
+for (const button of paletteButtons) {
+    button.addEventListener("click", () => selectButton(button));
+}
+
+// Number keys select palette slots: 1 plasma, 2 dirt, 3 steel, 4 water,
+// 5 lava, 6 electricity.
+window.addEventListener("keydown", (event) => {
+    const slot = Number(event.key) - 1;
+    if (Number.isInteger(slot) && slot >= 0 && slot < paletteButtons.length) {
+        selectButton(paletteButtons[slot]);
+    }
+});
 
 function wrap(value, size) {
     return ((value % size) + size) % size;
@@ -117,8 +136,8 @@ function frame() {
     const delta = tickFrame();
     window.requestAnimationFrame(frame);
     player.update(delta, world);
-    camera.x = player.x;
-    camera.y = player.y - player.height / 2;
+    camera.x = snapCamera(player.x);
+    camera.y = snapCamera(player.y - player.height / 2);
 
     if (gl) {
         renderWorld(gl, world, camera.x, camera.y, 1);

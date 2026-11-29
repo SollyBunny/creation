@@ -35,7 +35,6 @@ function advance(player) {
 
 /** Draw one player at screen (x, y) with the given pixel height. */
 export function renderPlayer(ctx, player, x, y, height) {
-    console.log("render", x, y)
     const clip = advance(player);
     const scale = height / ART_HEIGHT;
     ctx.save();
