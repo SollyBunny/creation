@@ -56,7 +56,7 @@ export class FireSystem {
         }
     }
 
-    draw(ctx, x, y) {
+    draw(ctx, x, y, scale = 1) {
         for (const p of this.particles) {
             const f = FIRE_FRAMES[p.frame];
             if (!f) continue;
@@ -64,7 +64,9 @@ export class FireSystem {
             if (!img || !img.complete || !img.naturalWidth) continue;
             ctx.save();
             ctx.globalAlpha = PARTICLE_ALPHA * f.a;
-            ctx.translate(x + p.xOffset, y);
+            ctx.translate(x, y);
+            ctx.scale(scale, scale);
+            ctx.translate(p.xOffset, 0);
             ctx.scale(p.mirror, p.scaleY);
             ctx.transform(f.m[0], f.m[1], f.m[2], f.m[3], f.m[4], f.m[5]);
             ctx.drawImage(img, 0, 0, FLAME_W, FLAME_H);

@@ -2,7 +2,7 @@ import { PlankAnimator } from "./plank-render.mjs";
 import { frameTiming } from "../frame-timing.mjs";
 
 // Foot-to-head height of the plank artwork in its own SWF pixels.
-const ART_HEIGHT = 142.5;
+export const ART_HEIGHT = 142.5;
 const FOOT_CENTRE = [12, 0];
 
 const animators = new WeakMap();

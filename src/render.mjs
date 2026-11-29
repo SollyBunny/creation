@@ -1,8 +1,8 @@
 import { frameTiming, tickFrame } from "./frame-timing.mjs";
-import { renderPlayer } from "./render/player.mjs";
+import { ART_HEIGHT, renderPlayer } from "./render/player.mjs";
 import { FireSystem } from "./render/fire.mjs";
 import { renderWorld } from "./render/world.mjs";
-import { BLOCK_SIZE, makeWorld } from "./world.mjs";
+import { BLOCK_SIZE, Blocks, makeWorld } from "./world.mjs";
 
 /** @type {HTMLCanvasElement} */
 const worldCan = document.getElementById("world-canvas");
@@ -66,6 +66,72 @@ const WALK_GRACE_MS = 50;
 resize();
 let world = createWorld();
 window.addEventListener("resize", resize);
+
+// Block palette: the selected button is outlined in the name-text colour.
+let selectedBlock = Blocks.PLASMA;
+const paletteButtons = [...document.querySelectorAll("#palette button")];
+for (const button of paletteButtons) {
+    button.addEventListener("click", () => {
+        selectedBlock = Number(button.dataset.block);
+        for (const other of paletteButtons) {
+            other.classList.toggle("selected", other === button);
+        }
+    });
+}
+
+function wrap(value, size) {
+    return ((value % size) + size) % size;
+}
+
+function placeBlock(sx, sy, block) {
+    const x = Math.floor(camera.x + (sx - can.width / 2) / BLOCK_SIZE);
+    const y = Math.floor(camera.y + (sy - can.height / 2) / BLOCK_SIZE);
+    world.place(wrap(x, world.width), wrap(y, world.height), block);
+}
+
+let painting = false;
+let lastPaint = null;
+
+function paintAt(event) {
+    event.preventDefault();
+    const rect = can.getBoundingClientRect();
+    const sx = (event.clientX - rect.left) * can.width / rect.width;
+    const sy = (event.clientY - rect.top) * can.height / rect.height;
+    // The secondary button always erases, regardless of the selected block.
+    const block = (event.buttons & 2) ? 0 : selectedBlock;
+    const from = lastPaint || { x: sx, y: sy };
+    // Sample along the drag so fast movement doesn't leave gaps between blocks.
+    const steps = Math.max(1, Math.ceil(Math.hypot(sx - from.x, sy - from.y)
+        / (BLOCK_SIZE / 2)));
+    for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        placeBlock(from.x + (sx - from.x) * t, from.y + (sy - from.y) * t, block);
+    }
+    lastPaint = { x: sx, y: sy };
+}
+
+can.addEventListener("pointerdown", (event) => {
+    event.preventDefault();
+    painting = true;
+    lastPaint = null;
+    can.setPointerCapture(event.pointerId);
+    paintAt(event);
+});
+can.addEventListener("pointermove", (event) => {
+    if (painting) paintAt(event);
+});
+function stopPainting(event) {
+    event?.preventDefault();
+    painting = false;
+    lastPaint = null;
+    if (event && can.hasPointerCapture(event.pointerId)) {
+        can.releasePointerCapture(event.pointerId);
+    }
+}
+can.addEventListener("pointerup", stopPainting);
+can.addEventListener("pointercancel", stopPainting);
+window.addEventListener("pointerup", stopPainting);
+can.addEventListener("contextmenu", (event) => event.preventDefault());
 
 const CONTROL_KEYS = new Set([
     "a", "d", "w", "s", "f", " ", "arrowleft", "arrowright", "arrowup", "arrowdown",
@@ -139,9 +205,11 @@ function frame() {
     }
 
     const feet = toScreen(player.x, player.y);
-    renderPlayer(ctx, player, player.height * BLOCK_SIZE, feet.x, feet.y);
+    const playerHeight = player.height * BLOCK_SIZE;
+    renderPlayer(ctx, player, playerHeight, feet.x, feet.y);
     fire.update(delta, keys.has("f"), feet.x, feet.y, player.flipped ? -1 : 1);
-    fire.draw(ctx, feet.x, feet.y);
+    // Flames were originally drawn at 2x the player's artwork scale.
+    fire.draw(ctx, feet.x, feet.y, 2 * playerHeight / ART_HEIGHT);
 
     // NameHolderGraphic is attached to the player, not to the scaled clip.
     ctx.save();
@@ -165,7 +233,7 @@ function frame() {
 
     const fps = (value) => isFinite(value) ? value.toFixed(1) : "--";
     ctx.textAlign = "right";
-    ctx.fillText(`avg ${fps(frameTiming.fpsAvg)} fps`, can.width - 14, 12);
-    ctx.fillText(`min ${fps(frameTiming.fpsMin)} fps`, can.width - 14, 32);
+    ctx.fillText(`avg ${fps(frameTiming.fpsAvg)} fps`, can.width - 14, can.height - 32);
+    ctx.fillText(`min ${fps(frameTiming.fpsMin)} fps`, can.width - 14, can.height - 12);
 }
 window.requestAnimationFrame(frame);

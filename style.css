@@ -14,6 +14,8 @@ body {
     left: 0;
     width: 100vw;
     height: 100vh;
+    touch-action: none;
+    user-select: none;
 }
 
 #world-canvas {
@@ -22,4 +24,31 @@ body {
 
 #canvas {
     z-index: 1;
+}
+
+#palette {
+    position: fixed;
+    top: 8px;
+    right: 8px;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+#palette button {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+    /* Top-left 20x20 px of the 200x200 texture: a 2x2 block preview. */
+    background-size: 1000% 1000%;
+    background-position: 0 0;
+    outline: 4px solid #ffffffaa;
+    cursor: pointer;
+}
+
+#palette button.selected {
+    outline: 4px solid #990066;
 }
