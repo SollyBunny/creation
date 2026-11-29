@@ -11,6 +11,30 @@ export const Blocks = {
     ELECTRICITY: 8,
 }
 
+/** How each block interacts with the player's body. */
+export const Collision = {
+    NONE: 0,      // pass straight through
+    SOLID: 1,     // blocks movement from every direction
+    PLATFORM: 2,  // pass through, but can be stood on from above
+    FLUID: 3,     // pass through, but slow falling
+};
+
+const BLOCK_COLLISION = {
+    [Blocks.PLASMA]: Collision.SOLID,
+    [Blocks.DIRT]: Collision.SOLID,
+    [Blocks.STEEL]: Collision.PLATFORM,
+    [Blocks.WATER]: Collision.FLUID,
+    [Blocks.LAVA]: Collision.FLUID,
+    [Blocks.GRASS]: Collision.SOLID,
+    [Blocks.ROCK]: Collision.SOLID,
+    [Blocks.ELECTRICITY]: Collision.NONE,
+};
+
+/** Air (0) and electricity have no collision at all. */
+export function collisionOf(block) {
+    return BLOCK_COLLISION[block] ?? Collision.NONE;
+}
+
 export class World {
     constructor(width, height) {
         this.width = width;
@@ -26,6 +50,14 @@ export class World {
     get(x, y) {
         if (x < 0 || y < 0 || x >= this.width || y >= this.height) return 0;
         return this.data[this.index(x, y)];
+    }
+
+    /** Physics lookup with both coordinates wrapping around the looping world.
+     * Terrain at the bottom edge becomes the roof above the top edge. */
+    getWrapped(x, y) {
+        const w = ((x % this.width) + this.width) % this.width;
+        const h = ((y % this.height) + this.height) % this.height;
+        return this.data[this.index(w, h)];
     }
 
     place(x, y, block) {
