@@ -23,9 +23,9 @@ export class FireSystem {
         this.particles = [];
     }
 
-    spawn(facing) {
+    spawn() {
         this.particles.push({
-            xOffset: (facing < 0 ? 1 : -1) * Math.random() * 10,
+            xOffset: (Math.random() - 0.5) * 20,
             mirror: Math.random() > 0.5 ? -1 : 1,
             scaleY: 0.85 + Math.random() * 0.2,
             flame: Math.floor(Math.random() * 5),
@@ -34,13 +34,14 @@ export class FireSystem {
         });
     }
 
-    update(delta, pressed, facing) {
-        if (pressed) {
+    /** Emit flames while the player is burning (after touching lava). */
+    update(delta, burning) {
+        if (burning) {
             this.acc += delta;
             const interval = FRAME_MS * SPAWN_FRAMES;
             while (this.acc >= interval) {
                 this.acc -= interval;
-                this.spawn(facing);
+                this.spawn();
             }
         } else {
             this.acc = 0;
@@ -52,6 +53,12 @@ export class FireSystem {
             p.frame = Math.floor(p.age / FRAME_MS);
             if (p.frame >= FIRE_FRAME_COUNT - 1) this.particles.splice(i, 1);
         }
+    }
+
+    /** Extinguish immediately, e.g. when the player enters water. */
+    clear() {
+        this.particles.length = 0;
+        this.acc = 0;
     }
 
     draw(ctx, x, y, scale = 1) {

@@ -1,7 +1,7 @@
 // Player state, physics and input. All coordinates are in blocks.
 import { FireSystem } from "./render/fire.mjs";
 import { ART_HEIGHT, renderPlayer } from "./render/player.mjs";
-import { BLOCK_SIZE, Collision, collisionOf } from "./world.mjs";
+import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
 
 export const GROUND_Y = 32;
 const WALK_SPEED = 15; // blocks per second
@@ -9,6 +9,7 @@ const JUMP_SPEED = -31;
 const GRAVITY = 90;
 const FAST_FALL = 180;
 const WALK_GRACE_MS = 50;
+const BURN_MS = 5000; // how long the player stays on fire after touching lava
 
 // The body reaches two blocks out to either side of the player's centre.
 const BODY_HALF_WIDTH = 1.5;
@@ -17,7 +18,7 @@ const LIFT_RATE = 30;  // blocks per second when rising out of a solid block
 const EPS = 1e-6;
 
 const CONTROL_KEYS = new Set([
-    "a", "d", "w", "s", "f", " ", "arrowleft", "arrowright", "arrowup", "arrowdown",
+    "a", "d", "w", "s", " ", "arrowleft", "arrowright", "arrowup", "arrowdown",
 ]);
 
 function wrap(value, size) {
@@ -40,6 +41,7 @@ export class Player {
         this.keys = new Set();
         this.fire = new FireSystem();
         this.inFluid = false;
+        this.burnRemaining = 0;
 
         window.addEventListener("keydown", (event) => {
             const key = event.key.toLowerCase();
@@ -55,8 +57,8 @@ export class Player {
         window.addEventListener("blur", () => this.keys.clear());
     }
 
-    get firing() {
-        return this.keys.has("f");
+    get burning() {
+        return this.burnRemaining > 0;
     }
 
     /** Holding down lets the player drop through metal platforms. */
@@ -94,6 +96,23 @@ export class Player {
     overlapsFluid(world) {
         for (const block of this.bodyBlocks(world)) {
             if (collisionOf(block) === Collision.FLUID) return true;
+        }
+        return false;
+    }
+
+    /** Lava anywhere in the body ignites the player. Water is a fluid too,
+     * but it isn't lava, so it must be told apart by block type. */
+    overlapsLava(world) {
+        for (const block of this.bodyBlocks(world)) {
+            if (block === Blocks.LAVA) return true;
+        }
+        return false;
+    }
+
+    /** Water anywhere in the body puts out the flames. */
+    overlapsWater(world) {
+        for (const block of this.bodyBlocks(world)) {
+            if (block === Blocks.WATER) return true;
         }
         return false;
     }
@@ -268,6 +287,8 @@ export class Player {
         // Water and lava slow the descent: entering halves the current speed,
         // and gravity stays halved for as long as the body is submerged.
         const inFluid = activeWorld ? this.overlapsFluid(activeWorld) : false;
+        const inLava = activeWorld ? this.overlapsLava(activeWorld) : false;
+        const inWater = activeWorld ? this.overlapsWater(activeWorld) : false;
         if (inFluid && !this.inFluid) this.vy *= 0.5;
         this.inFluid = inFluid;
 
@@ -283,7 +304,21 @@ export class Player {
         }
         this.jumping = !this.onGround;
 
-        this.fire.update(delta, this.firing, this.flipped ? -1 : 1);
+        // Touching lava re-ignites the player; water puts the fire out. Sample
+        // before and after moving vertically so a fast pass through a fluid
+        // still counts. Away from both, the 5-second burn timer ticks down.
+        const touchedLava = activeWorld && (inLava || this.overlapsLava(activeWorld));
+        const touchedWater = activeWorld && (inWater || this.overlapsWater(activeWorld));
+        if (touchedWater) {
+            if (this.burning) this.fire.clear();
+            this.burnRemaining = 0;
+        } else if (touchedLava) {
+            this.burnRemaining = BURN_MS;
+        } else {
+            this.burnRemaining = Math.max(0, this.burnRemaining - delta);
+        }
+
+        this.fire.update(delta, this.burning);
     }
 
     /** Render the player and its fire at screen (x, y) with the given height. */
