@@ -96,10 +96,9 @@ function rgba(c, alpha = 1) {
 // --- drawing --------------------------------------------------------------
 
 function currentCommands(prim) {
-    if (prim.k === "morph") {
-        const morph = MORPHS[prim.id];
-        if (!morph) return [];
-        return interpolate(commands(morph.d0), commands(morph.d1), prim.r);
+    if (prim.id !== undefined) {
+        const [d0, d1] = MORPHS[prim.id];
+        return interpolate(commands(PATHS[d0]), commands(PATHS[d1]), prim.r);
     }
     return commands(PATHS[prim.p]);
 }
@@ -133,10 +132,10 @@ function drawPrimitive(ctx, prim, options = {}) {
             grad.addColorStop(offset, rgba(col, opacity) || "rgba(0,0,0,0)");
         }
         ctx.fillStyle = grad;
-        ctx.fill(path, prim.rule || "nonzero");
+        ctx.fill(path, "evenodd");
     } else if (prim.f && prim.f[3] > 0) {
         ctx.fillStyle = rgba(prim.f);
-        ctx.fill(path, prim.rule || "evenodd");
+        ctx.fill(path, "evenodd");
     }
     if (prim.s && prim.s.c && prim.s.c[3] > 0) {
         ctx.strokeStyle = rgba(prim.s.c);
@@ -179,11 +178,11 @@ function orientCommands(cmds, m, reference, refM) {
     if (cmds.length === 2 && reference.length === 2
         && cmds[0][0] === "M" && cmds[1][0] === "Q"
         && reference[0][0] === "M" && reference[1][0] === "Q") {
-        const [s] = [[reference[0][1], reference[0][2]]].map((p) => transformPoint(refM, p));
-        const [rs, re] = [[cmds[0][1], cmds[0][2]], [cmds[1][3], cmds[1][4]]]
-            .map((p) => transformPoint(m, p));
-        if (Math.hypot(s[0] - re[0], s[1] - re[1])
-            < Math.hypot(s[0] - rs[0], s[1] - rs[1])) {
+        const source = transformPoint(refM, [reference[0][1], reference[0][2]]);
+        const start = transformPoint(m, [cmds[0][1], cmds[0][2]]);
+        const end = transformPoint(m, [cmds[1][3], cmds[1][4]]);
+        if (Math.hypot(source[0] - end[0], source[1] - end[1])
+            < Math.hypot(source[0] - start[0], source[1] - start[1])) {
             return [["M", cmds[1][3], cmds[1][4]],
                 ["Q", cmds[1][1], cmds[1][2], cmds[0][1], cmds[0][2]]];
         }
@@ -198,8 +197,7 @@ function limbEndPoints(cmds, m) {
     const end = last[0] === "Q" ? [last[3], last[4]]
         : last[0] === "L" ? [last[1], last[2]]
             : [first[1], first[2]];
-    return [[first[1], first[2]], end]
-        .map((p) => [m[0] * p[0] + m[2] * p[1] + m[4], m[1] * p[0] + m[3] * p[1] + m[5]]);
+    return [[first[1], first[2]], end].map((p) => transformPoint(m, p));
 }
 
 function limbInfo(frame, state) {
@@ -387,9 +385,9 @@ export function drawPlank(ctx, state, frame) {
 }
 
 /**
- * Drives the Flash timeline from elapsed milliseconds. Transitions always run
- * forward: walk finishes its stride to the neutral last frame, jump runs to
- * its last frame, and only then is stand shown.
+ * Drives the Flash timeline from elapsed milliseconds. Entering an active
+ * state blends stand into the playing clip; returning to stand blends the
+ * current pose straight back without replaying the rest of the clip.
  */
 export class PlankAnimator {
     constructor(state = "stand") {
@@ -411,7 +409,6 @@ export class PlankAnimator {
                 this.transition = {
                     state: this.state,
                     frame: this.frame,
-                    target: this.frame,
                     stage: "settle",
                     t: 0,
                 };
@@ -446,11 +443,6 @@ export class PlankAnimator {
     step() {
         const tr = this.transition;
         if (tr) {
-            if (tr.stage === "finish") {
-                if (tr.frame < tr.target) tr.frame++;
-                else tr.stage = "settle";
-                return;
-            }
             if (tr.stage === "enter") {
                 // The incoming clip plays while the stand pose eases into it,
                 // so the nail/body motion is part of the animation itself.
@@ -494,7 +486,7 @@ export class PlankAnimator {
     draw(ctx) {
         const tr = this.transition;
         if (tr && tr.stage === "settle") {
-            drawSettle(ctx, tr.state, tr.target, tr.t);
+            drawSettle(ctx, tr.state, tr.frame, tr.t);
             return;
         }
         if (tr && tr.stage === "enter") {

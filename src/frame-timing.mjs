@@ -4,15 +4,14 @@
 export const frameTiming = {};
 
 export function tickFrame() {
-    frameTiming.timeLast = frameTiming.timeNow ?? performance.now();
-    frameTiming.timeNow = performance.now();
-    frameTiming.delta = frameTiming.timeNow - frameTiming.timeLast;
+    const now = performance.now();
+    frameTiming.delta = frameTiming.timeNow === undefined ? 0 : now - frameTiming.timeNow;
+    frameTiming.timeNow = now;
 
     if (frameTiming.windowLastReset === undefined) {
-        frameTiming.windowLastReset = frameTiming.timeNow;
+        frameTiming.windowLastReset = now;
     }
-    const secondsSinceLastReset =
-        (frameTiming.timeNow - frameTiming.windowLastReset) / 1000;
+    const secondsSinceLastReset = (now - frameTiming.windowLastReset) / 1000;
     if (secondsSinceLastReset >= 1) {
         if (isFinite(secondsSinceLastReset)) {
             frameTiming.fpsAvg = frameTiming.windowFrames / secondsSinceLastReset;
@@ -20,7 +19,7 @@ export function tickFrame() {
         }
         frameTiming.windowMaxDelta = 0;
         frameTiming.windowFrames = 0;
-        frameTiming.windowLastReset = frameTiming.timeNow;
+        frameTiming.windowLastReset = now;
     }
     frameTiming.windowMaxDelta = Math.max(frameTiming.delta, frameTiming.windowMaxDelta || 0);
     frameTiming.windowFrames = (frameTiming.windowFrames || 0) + 1;

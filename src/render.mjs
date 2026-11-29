@@ -2,8 +2,6 @@ import { frameTiming, tickFrame } from "./frame-timing.mjs";
 import { renderPlayer, playerView } from "./render/player.mjs";
 import { FireSystem } from "./render/fire.mjs";
 
-export { frameTiming };
-
 /** @type {HTMLCanvasElement} */
 const can = document.getElementById("canvas");
 const ctx = can.getContext("2d", { alpha: false });
@@ -81,11 +79,9 @@ function updatePlayer(delta) {
     player.walking = walkGrace > 0;
     player.x += dir * 150 * dt;
 
-    if (keys.has("s") || keys.has("arrowdown")) {
-        if (!onGround) vy += 900 * dt;
-    }
     if (!onGround) {
-        vy += 900 * dt;
+        const fastFall = keys.has("s") || keys.has("arrowdown");
+        vy += (fastFall ? 1800 : 900) * dt;
         player.y += vy * dt;
         if (player.y >= groundY()) {
             player.y = groundY();

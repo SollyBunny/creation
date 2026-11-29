@@ -1,6 +1,6 @@
 // FireParticle (sprite 153) reimplementation. The five flame images are the
 // original raster frames from the SWF; timing, matrices and alpha come from
-// the SWF timeline (see tools/build-fire-data.mjs).
+// the SWF timeline (see agents/build-fire-data.mjs).
 
 import { FIRE_FRAMES, FIRE_FRAME_COUNT } from "./fire-data.mjs";
 import { PLANK_FPS } from "./plank-render.mjs";
@@ -30,7 +30,7 @@ export class FireSystem {
             xOffset: (facing < 0 ? 1 : -1) * Math.random() * 10,
             mirror: Math.random() > 0.5 ? -1 : 1,
             scaleY: 0.85 + Math.random() * 0.2,
-            flame: Math.max(1, Math.min(5, Math.ceil(Math.random() * 5))) - 1,
+            flame: Math.floor(Math.random() * 5),
             age: 0,
             frame: 0,
         });
