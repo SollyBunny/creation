@@ -87,5 +87,19 @@ export class Player {
         const h = this.height * BLOCK_SIZE;
         renderPlayer(ctx, this, x, y, h);
         this.fire.draw(ctx, x, y, 2 * h / ART_HEIGHT);
+
+        // NameHolderGraphic is attached to the player, not to the scaled clip.
+        ctx.save();
+        ctx.translate(Math.round(x), Math.round(y + 10));
+        ctx.font = '14px "Bitstream Vera Sans", sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "top";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 0.5;
+        ctx.strokeStyle = "#ffffffaa";
+        ctx.strokeText(this.name, 0, 0);
+        ctx.fillStyle = "#990066";
+        ctx.fillText(this.name, 0, 0);
+        ctx.restore();
     }
 }
