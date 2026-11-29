@@ -1,7 +1,3 @@
-// Runtime renderer for the plank avatar. All geometry comes from the SVG
-// exports in plank-data.mjs; morph shapes are interpolated by the exact
-// ratios from the SWF timeline. No bitmap assets are used.
-
 import { FRAMES, MORPHS, PATHS, PLANK_FPS, STATE_FRAMES } from "./plank-data.mjs";
 
 export { PLANK_FPS, STATE_FRAMES };
@@ -92,8 +88,6 @@ function rgba(c, alpha = 1) {
     if (!c) return null;
     return `rgba(${c[0]},${c[1]},${c[2]},${c[3] * alpha})`;
 }
-
-// --- drawing --------------------------------------------------------------
 
 function currentCommands(prim) {
     if (prim.id !== undefined) {

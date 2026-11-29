@@ -1,13 +1,25 @@
 body {
     padding: 0;
     margin: 0;
+    background-color: #1b1e24;
 }
 
 * {
     box-sizing: border-box;
 }
 
-#canvas {
+#canvas, #world-canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
     width: 100vw;
     height: 100vh;
+}
+
+#world-canvas {
+    z-index: 0;
+}
+
+#canvas {
+    z-index: 1;
 }
