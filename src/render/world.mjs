@@ -57,19 +57,25 @@ void main() {
     vec2 texel = floor(blockF * ${TILE_PX}.0 + 1e-3);
     vec2 localPx = mod(texel, ${TILE_PX}.0);
 
-    // Sky blocks are half size and follow the camera at a quarter of its speed.
-    vec2 skyWorld = u_camera * 0.25 + fromCentre / (u_blockSize * 0.5);
-    vec2 skyTexel = floor(skyWorld * ${TILE_PX}.0 + 1e-3);
-    vec2 skyBlockF = floor(skyTexel / ${TILE_PX}.0);
+    // Sky blocks are half size. The parallax rate is tied to the world size so
+    // that one full trip around the looping world shifts the sky by exactly
+    // three atlas repeats. With an arbitrary rate the sky jumps when the
+    // camera wraps from the last column back to the first.
     ivec2 skySize = textureSize(u_sky, 0);
     ivec2 skyGrid = skySize / ${TILE_PX};
+    vec2 skyParallax = vec2(skyGrid) * 3.0 / u_worldSize;
+    vec2 skyWorld = u_camera * skyParallax + fromCentre / (u_blockSize * 0.5);
+    vec2 skyTexel = floor(skyWorld * ${TILE_PX}.0 + 1e-3);
+    vec2 skyBlockF = floor(skyTexel / ${TILE_PX}.0);
     ivec2 skyTile = ivec2(mod(skyBlockF, vec2(skyGrid)));
     vec2 skyPx = vec2(skyTile * ${TILE_PX}) + mod(skyTexel, ${TILE_PX}.0) + 0.5;
     vec3 color = texture(u_sky, skyPx / vec2(skySize)).rgb;
 
     // The world loops: wrap block coordinates into the world texture.
     ivec2 block = ivec2(mod(floor(texel / ${TILE_PX}.0), vec2(u_worldSize)));
-    int id = int(texelFetch(u_world, block, 0).r * 255.0 + 0.5);
+    // The world texture holds packed tile bytes; only the low nibble is the
+    // material id. The upper bits are simulation state.
+    int id = int(texelFetch(u_world, block, 0).r * 255.0 + 0.5) & 0x0f;
     if (id > 0) {
         // Pick the atlas tile at this block's position. A world filled with one
         // material then shows the original 200x200 texture repeated.

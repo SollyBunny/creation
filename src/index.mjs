@@ -1,7 +1,7 @@
 import { frameTiming, tickFrame } from "./frame-timing.mjs";
-import { GROUND_Y, Player } from "./player.mjs";
+import { Player } from "./player.mjs";
 import { renderWorld } from "./render/world.mjs";
-import { BLOCK_SIZE, Blocks, makeWorld } from "./world.mjs";
+import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.mjs";
 
 /** @type {HTMLCanvasElement} */
 const worldCan = document.getElementById("world-canvas");
@@ -21,8 +21,13 @@ if (!gl) {
 const camera = { x: 0, y: 0 };
 
 function createWorld() {
-    return makeWorld(256, 256, GROUND_Y);
+    return makeInitialWorld(256, 256);
 }
+
+// The original client applied one authoritative tile step every 250 ms while
+// rendering at 30 fps. Keep the same cadence for the local simulation.
+const STEP_MS = 250;
+let stepAccumulator = 0;
 
 /** Snap a block-space camera position to whole screen pixels, so the world
  * texture is always sampled at the same sub-pixel phase and cannot flicker
@@ -135,6 +140,13 @@ can.addEventListener("contextmenu", (event) => event.preventDefault());
 function frame() {
     const delta = tickFrame();
     window.requestAnimationFrame(frame);
+
+    stepAccumulator += delta;
+    while (stepAccumulator >= STEP_MS) {
+        world.step();
+        stepAccumulator -= STEP_MS;
+    }
+
     player.update(delta, world);
     camera.x = snapCamera(player.x);
     camera.y = snapCamera(player.y - player.height / 2);
