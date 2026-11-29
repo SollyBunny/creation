@@ -1,5 +1,4 @@
-/** Default on-screen size of one 10 px block. */
-export const BLOCK_SIZE = 20;
+export const BLOCK_SIZE = 10;
 
 export const Blocks = {
     PLASMA: 1,
@@ -42,7 +41,7 @@ function hash(x, y) {
 }
 
 /** A simple generated terrain, with ground aligned to `groundRow`. */
-export function makeWorld(width = 512, height = 192, groundRow = Math.floor(height / 2)) {
+export function makeWorld(width, height, groundRow = Math.floor(height / 2)) {
     const world = new World(width, height);
     const ores = [Blocks.STEEL, Blocks.WATER, Blocks.LAVA, Blocks.ELECTRICITY, Blocks.PLASMA];
     const ground = Math.max(0, Math.min(height - 1, groundRow));

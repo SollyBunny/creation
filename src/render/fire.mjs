@@ -23,10 +23,8 @@ export class FireSystem {
         this.particles = [];
     }
 
-    spawn(x, y, facing) {
+    spawn(facing) {
         this.particles.push({
-            x,
-            y,
             xOffset: (facing < 0 ? 1 : -1) * Math.random() * 10,
             mirror: Math.random() > 0.5 ? -1 : 1,
             scaleY: 0.85 + Math.random() * 0.2,
@@ -36,13 +34,13 @@ export class FireSystem {
         });
     }
 
-    update(delta, pressed, x, y, facing) {
+    update(delta, pressed, facing) {
         if (pressed) {
             this.acc += delta;
             const interval = FRAME_MS * SPAWN_FRAMES;
             while (this.acc >= interval) {
                 this.acc -= interval;
-                this.spawn(x, y, facing);
+                this.spawn(facing);
             }
         } else {
             this.acc = 0;

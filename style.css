@@ -1,7 +1,22 @@
+@font-face {
+    font-family: "Bitstream Vera Sans";
+    src: url("./assets/Bitstream Vera Sans.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: "Insignia LT Std";
+    src: url("./assets/Insignia LT Std.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+}
+
 body {
     padding: 0;
     margin: 0;
     background-color: #1b1e24;
+    font-family: "Insignia LT Std";
 }
 
 * {
@@ -37,18 +52,18 @@ body {
 }
 
 #palette button {
-    width: 40px;
-    height: 40px;
+    width: 20px;
+    height: 20px;
     padding: 0;
     border: 0;
     background-color: transparent;
     /* Top-left 20x20 px of the 200x200 texture: a 2x2 block preview. */
     background-size: 1000% 1000%;
     background-position: 0 0;
-    outline: 4px solid #ffffffaa;
+    outline: 2px solid #ffffffaa;
     cursor: pointer;
 }
 
 #palette button.selected {
-    outline: 4px solid #990066;
+    outline: 3px solid #990066;
 }

@@ -1,5 +1,7 @@
 // Player state, physics and input. All coordinates are in blocks.
 import { FireSystem } from "./render/fire.mjs";
+import { ART_HEIGHT, renderPlayer } from "./render/player.mjs";
+import { BLOCK_SIZE } from "./world.mjs";
 
 export const GROUND_Y = 32;
 const WALK_SPEED = 15; // blocks per second
@@ -76,5 +78,14 @@ export class Player {
             }
         }
         this.jumping = !this.onGround;
+
+        this.fire.update(delta, this.firing, this.flipped ? -1 : 1);
+    }
+
+    /** Render the player and its fire at screen (x, y) with the given height. */
+    render(ctx, x, y) {
+        const h = this.height * BLOCK_SIZE;
+        renderPlayer(ctx, this, x, y, h);
+        this.fire.draw(ctx, x, y, 2 * h / ART_HEIGHT);
     }
 }
