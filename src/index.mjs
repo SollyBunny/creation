@@ -87,37 +87,73 @@ function wrap(value, size) {
     return ((value % size) + size) % size;
 }
 
-function placeBlock(sx, sy, block) {
-    const x = Math.floor(camera.x + (sx - can.width / 2) / BLOCK_SIZE);
-    const y = Math.floor(camera.y + (sy - can.height / 2) / BLOCK_SIZE);
-    world.place(wrap(x, world.width), wrap(y, world.height), block);
+/** Put one block in a wrapped cell, unless it already holds that material.
+ * Holding the button re-paints every frame, so avoid queueing a vacated cell
+ * for a cell that didn't actually change. */
+function putCell(wx, wy, block) {
+    if (world.get(wx, wy) === block) return;
+    world.place(wx, wy, block);
+}
+
+/** Bresenham between two wrapped cells. The delta takes the short way around
+ * the looping world, and every visited cell is wrapped before placement. */
+function paintLine(x0, y0, dx, dy, block) {
+    const halfW = Math.floor(world.width / 2);
+    const halfH = Math.floor(world.height / 2);
+    dx = wrap(dx + halfW, world.width) - halfW;
+    dy = wrap(dy + halfH, world.height) - halfH;
+
+    const sx = Math.sign(dx), sy = Math.sign(dy);
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    let x = x0, y = y0;
+    let err = adx - ady;
+    const steps = Math.max(adx, ady);
+    for (let i = 0; i <= steps; i++) {
+        putCell(wrap(x, world.width), wrap(y, world.height), block);
+        if (x === x0 + dx && y === y0 + dy) break;
+        const e2 = 2 * err;
+        if (e2 > -ady) { err -= ady; x += sx; }
+        if (e2 < adx) { err += adx; y += sy; }
+    }
 }
 
 let painting = false;
-let lastPaint = null;
+let cursor = null;       // last known pointer position in canvas pixels
+let lastPaintCell = null; // last painted block, in wrapped world coordinates
+let paintBlock = Blocks.PLASMA;
+
+function paintAtScreen(sx, sy) {
+    const x = Math.floor(camera.x + (sx - can.width / 2) / BLOCK_SIZE);
+    const y = Math.floor(camera.y + (sy - can.height / 2) / BLOCK_SIZE);
+    const wx = wrap(x, world.width);
+    const wy = wrap(y, world.height);
+    if (lastPaintCell) {
+        // The line runs in block space, so it covers cells skipped by a fast
+        // cursor *and* by the camera moving with the player between frames.
+        paintLine(lastPaintCell.x, lastPaintCell.y,
+            wx - lastPaintCell.x, wy - lastPaintCell.y, paintBlock);
+    } else {
+        putCell(wx, wy, paintBlock);
+    }
+    lastPaintCell = { x: wx, y: wy };
+}
 
 function paintAt(event) {
     event.preventDefault();
     const rect = can.getBoundingClientRect();
-    const sx = (event.clientX - rect.left) * can.width / rect.width;
-    const sy = (event.clientY - rect.top) * can.height / rect.height;
+    cursor = {
+        x: (event.clientX - rect.left) * can.width / rect.width,
+        y: (event.clientY - rect.top) * can.height / rect.height,
+    };
     // The secondary button always erases, regardless of the selected block.
-    const block = (event.buttons & 2) ? 0 : selectedBlock;
-    const from = lastPaint || { x: sx, y: sy };
-    // Sample along the drag so fast movement doesn't leave gaps between blocks.
-    const steps = Math.max(1, Math.ceil(Math.hypot(sx - from.x, sy - from.y)
-        / (BLOCK_SIZE / 2)));
-    for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        placeBlock(from.x + (sx - from.x) * t, from.y + (sy - from.y) * t, block);
-    }
-    lastPaint = { x: sx, y: sy };
+    paintBlock = (event.buttons & 2) ? 0 : selectedBlock;
+    paintAtScreen(cursor.x, cursor.y);
 }
 
 can.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     painting = true;
-    lastPaint = null;
+    lastPaintCell = null;
     can.setPointerCapture(event.pointerId);
     paintAt(event);
 });
@@ -127,7 +163,8 @@ can.addEventListener("pointermove", (event) => {
 function stopPainting(event) {
     event?.preventDefault();
     painting = false;
-    lastPaint = null;
+    cursor = null;
+    lastPaintCell = null;
     if (event && can.hasPointerCapture(event.pointerId)) {
         can.releasePointerCapture(event.pointerId);
     }
@@ -150,6 +187,11 @@ function frame() {
     player.update(delta, world);
     camera.x = snapCamera(player.x);
     camera.y = snapCamera(player.y - player.height / 2);
+
+    // Keep painting while the button is held, even when the cursor is still:
+    // the camera follows the player, so the tile under it changes as we fall
+    // or walk. Pointer events alone only fire when the cursor actually moves.
+    if (painting && cursor) paintAtScreen(cursor.x, cursor.y);
 
     if (gl) {
         renderWorld(gl, world, camera.x, camera.y, 1);
