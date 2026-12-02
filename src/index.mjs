@@ -5,6 +5,10 @@ import { PoofSystem } from "./render/poof.mjs";
 import { ZapSystem } from "./render/zap.mjs";
 import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.mjs";
 
+globalThis.debug = {
+    frameTiming
+};
+
 /** @type {HTMLCanvasElement} */
 const worldCan = document.getElementById("world-canvas");
 const gl = worldCan?.getContext("webgl2", { alpha: false, antialias: false });
@@ -190,9 +194,13 @@ function frame() {
 
     stepAccumulator += delta;
     while (stepAccumulator >= STEP_MS) {
+        const deltaStepStart = performance.now();
         world.step();
         stepAccumulator -= STEP_MS;
+        frameTiming.deltaStep = performance.now() - deltaStepStart;
     }
+
+    const deltaUpdateStart = performance.now();
 
     poofs.update(delta);
     zaps.update(delta);
@@ -205,10 +213,17 @@ function frame() {
     // or walk. Pointer events alone only fire when the cursor actually moves.
     if (painting && cursor) paintAtScreen(cursor.x, cursor.y);
 
+    frameTiming.deltaUpdate = performance.now() - deltaUpdateStart;
+
     if (gl) {
+        const deltaRenderGlStart = performance.now();
         renderWorld(gl, world, camera.x, camera.y, 1);
-        ctx.clearRect(0, 0, can.width, can.height);
+        frameTiming.deltaRenderGl = performance.now() - deltaRenderGlStart;
     }
+
+    const deltaRenderStart = performance.now();
+
+    ctx.clearRect(0, 0, can.width, can.height);
 
     const feet = toScreen(player.x, player.y);
     player.render(ctx, feet.x, feet.y);
@@ -230,7 +245,9 @@ function frame() {
         ctx.fillText(text, x, y);
     };
 
-    drawOutlinedText(`avg ${fps(frameTiming.fpsAvg)} fps`, 5, 5);
-    drawOutlinedText(`min ${fps(frameTiming.fpsMin)} fps`, 5, 20);
+    drawOutlinedText(`avg ${fps(frameTiming.fpsAvg)} min ${fps(frameTiming.fpsMin)}`, 5, 5);
+    drawOutlinedText(`ctx ${fps(frameTiming.deltaRender)} gl ${fps(frameTiming.deltaRenderGl)} update ${fps(frameTiming.deltaUpdate)} step ${fps(frameTiming.deltaStep)}`, 5, 20);
+
+    frameTiming.deltaRender = performance.now() - deltaRenderStart;
 }
 window.requestAnimationFrame(frame);

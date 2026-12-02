@@ -1,3 +1,6 @@
+/**
+ * @type {{ delta: number, deltaRender, deltaRenderGl, deltaUpdate, deltaStep, windowLastReset: number, windowFrames: number, windowMaxDelta: number, fpsAvg: number, fpsMin: number }}
+ */
 export const frameTiming = {};
 
 export function tickFrame() {
