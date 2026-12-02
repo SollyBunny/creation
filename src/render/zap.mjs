@@ -20,10 +20,6 @@ const ZAP_W = 289;
 const ZAP_PNG_X = -2.95;
 const ZAP_PNG_Y = -7;
 
-// The exported bitmap's leading edge renders ~5 px short of the Flash frame
-// when the beam points right; leftward beams line up without this nudge.
-const RIGHTWARD_NUDGE = 10 / BLOCK_SIZE;
-
 const MAX_ZAPS = 128;
 
 const images = Array.from({ length: LOADED_FRAME_COUNT }, (_, i) => {
@@ -32,44 +28,13 @@ const images = Array.from({ length: LOADED_FRAME_COUNT }, (_, i) => {
     return img;
 });
 
-function wrap(value, size) {
-    return ((value % size) + size) % size;
-}
-
-/** Shortest signed distance across a looping world axis. */
-function wrappedDelta(delta, size) {
-    const half = Math.floor(size / 2);
-    return wrap(delta + half, size) - half;
-}
-
 export class ZapSystem {
     constructor() {
         this.zaps = [];
     }
 
-    /** Spawn one beam from the player's nail head to a painted/erased tile.
-     * Tile coordinates are world blocks (the cell's top-left corner). */
-    spawn(player, tileX, tileY, worldWidth, worldHeight) {
-        // §2C§() returns the nail marker in map/screen space; renderPlayer
-        // caches its pixel offset from the player's anchor each frame.
-        let originX = player.x + player.zapOrigin.x / BLOCK_SIZE;
-        const originY = player.y + player.zapOrigin.y / BLOCK_SIZE;
-        // The original centres the poof in the tile: tileIndex * 10 + 5.
-        if (wrappedDelta(tileX + 0.5 - originX, worldWidth) > 0) {
-            originX += RIGHTWARD_NUDGE;
-        }
-        const dx = wrappedDelta(tileX + 0.5 - originX, worldWidth);
-        const dy = wrappedDelta(tileY + 0.5 - originY, worldHeight);
-        const distance = Math.hypot(dx, dy);
-        if (distance < 1e-3) return;
-
-        this.zaps.push({
-            originX,
-            originY,
-            angle: Math.atan2(dy, dx),
-            width: distance * BLOCK_SIZE,
-            age: 0,
-        });
+    spawn(tileX, tileY) {
+        this.zaps.push({ tileX, tileY, age: 0 });
         if (this.zaps.length > MAX_ZAPS) this.zaps.shift();
     }
 
@@ -82,19 +47,26 @@ export class ZapSystem {
     }
 
     /** Draw after the player: the original effects layer is added last. */
-    draw(ctx, toScreen) {
+    draw(ctx, player, toScreen) {
         for (const zap of this.zaps) {
             const frame = Math.min(Math.floor(zap.age / ZAP_FRAME_MS), ZAP_FRAME_COUNT - 1);
             const img = images[frame];
             if (!img?.complete || !img.naturalWidth) continue;
 
-            const origin = toScreen(zap.originX, zap.originY);
+            const x = player.x + player.zapOrigin.x;
+            const y = player.y + player.zapOrigin.y;
+            const dx = zap.tileX + 0.5 - x;
+            const dy = zap.tileY + 0.5 - y;
+            const distance = Math.hypot(dx, dy);
+            if (distance < 1e-3) continue;
+            const origin = toScreen(x, y);
+            const angle = Math.atan2(dy, dx);
+            const width = distance * BLOCK_SIZE;
+
             ctx.save();
             ctx.translate(origin.x, origin.y);
-            ctx.rotate(zap.angle);
-            // Flash's width setter scales the whole clip horizontally; the
-            // bitmap's -2 px offset scales with it, the -7 px one does not.
-            ctx.scale(zap.width / ZAP_W, 1);
+            ctx.rotate(angle);
+            ctx.scale(width / ZAP_W, 1);
             ctx.drawImage(img, ZAP_PNG_X, ZAP_PNG_Y);
             ctx.restore();
         }

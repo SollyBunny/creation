@@ -53,10 +53,8 @@ function toScreen(x, y) {
 function resize() {
     can.width = window.innerWidth;
     can.height = window.innerHeight;
-    if (gl) {
-        worldCan.width = can.width;
-        worldCan.height = can.height;
-    }
+    worldCan.width = can.width;
+    worldCan.height = can.height;
 }
 
 const player = new Player("Aura");
@@ -98,7 +96,9 @@ function wrap(value, size) {
 /** Put one block in a wrapped cell, unless it already holds that material.
  * Holding the button re-paints every frame, so avoid queueing a vacated cell
  * for a cell that didn't actually change. */
-function putCell(wx, wy, block) {
+function putCell(x, y, block) {
+    const wx = wrap(x, world.width);
+    const wy = wrap(y, world.height);
     if (world.get(wx, wy) === block) return;
     world.place(wx, wy, block);
     // §^E§/§4,§.as §1§/§2§ spawn a TilePoofGraphic + ZapAnimGraphic for every
@@ -106,7 +106,7 @@ function putCell(wx, wy, block) {
     // 0). Changes made by the local tile simulation are local-only in Flash
     // and spawn neither effect.
     poofs.spawn(player.x, player.y, wx, wy, world.width, world.height);
-    zaps.spawn(player, wx, wy, world.width, world.height);
+    zaps.spawn(x, y);
 }
 
 /** Bresenham between two wrapped cells. The delta takes the short way around
@@ -123,7 +123,7 @@ function paintLine(x0, y0, dx, dy, block) {
     let err = adx - ady;
     const steps = Math.max(adx, ady);
     for (let i = 0; i <= steps; i++) {
-        putCell(wrap(x, world.width), wrap(y, world.height), block);
+        putCell(x, y, block);
         if (x === x0 + dx && y === y0 + dy) break;
         const e2 = 2 * err;
         if (e2 > -ady) { err -= ady; x += sx; }
@@ -139,17 +139,15 @@ let paintBlock = Blocks.PLASMA;
 function paintAtScreen(sx, sy) {
     const x = Math.floor(camera.x + (sx - can.width / 2) / BLOCK_SIZE);
     const y = Math.floor(camera.y + (sy - can.height / 2) / BLOCK_SIZE);
-    const wx = wrap(x, world.width);
-    const wy = wrap(y, world.height);
     if (lastPaintCell) {
         // The line runs in block space, so it covers cells skipped by a fast
         // cursor *and* by the camera moving with the player between frames.
         paintLine(lastPaintCell.x, lastPaintCell.y,
-            wx - lastPaintCell.x, wy - lastPaintCell.y, paintBlock);
+            x - lastPaintCell.x, y - lastPaintCell.y, paintBlock);
     } else {
-        putCell(wx, wy, paintBlock);
+        putCell(x, y, paintBlock);
     }
-    lastPaintCell = { x: wx, y: wy };
+    lastPaintCell = { x, y };
 }
 
 function paintAt(event) {
@@ -228,7 +226,7 @@ function frame() {
     const feet = toScreen(player.x, player.y);
     player.render(ctx, feet.x, feet.y);
     poofs.draw(ctx, toScreen);
-    zaps.draw(ctx, toScreen);
+    zaps.draw(ctx, player, toScreen);
 
     const fps = (value) => isFinite(value) ? value.toFixed(1) : "--";
 

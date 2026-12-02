@@ -34,55 +34,48 @@ precision highp sampler2DArray;
 uniform vec2 u_resolution;   // drawing buffer size in screen pixels
 uniform vec2 u_camera;       // camera centre in blocks
 uniform float u_blockSize;   // screen pixels per block (BLOCK_SIZE * scale)
-uniform vec2 u_worldSize;    // world size in blocks
+uniform ivec2 u_worldSize;   // world size in blocks
 
-uniform sampler2D u_world;        // R8: block id per block
+uniform sampler2D u_world;   // R8: block id per block
 uniform sampler2DArray u_materials;
 uniform sampler2D u_sky;
 
 out vec4 outColor;
+
+ivec2 imod(ivec2 a, int b) {
+    return ivec2(
+        (a.x % b + b) % b,
+        (a.y % b + b) % b
+    );
+}
+
+ivec2 imod(ivec2 a, ivec2 b) {
+    return ivec2(
+        (a.x % b.x + b.x) % b.x,
+        (a.y % b.y + b.y) % b.y
+    );
+}
 
 void main() {
     // gl_FragCoord is bottom-left; the 2D canvas and world use top-left.
     vec2 frag = vec2(gl_FragCoord.x, u_resolution.y - gl_FragCoord.y);
     vec2 fromCentre = frag - u_resolution * 0.5;
 
-    // Everything is in block units: one block fills u_blockSize screen px.
-    // Snap once in texture-pixel space and derive both the block and the
-    // in-block texel from that single value. Deriving them from separately
-    // rounded floats (fract(x) / floor(x - cell)) makes a value that landed
-    // just below a boundary pick the previous block's last texture pixel —
-    // a 1 px shift that flickers as the camera moves between positions.
     vec2 blockF = u_camera + fromCentre / u_blockSize;
-    vec2 texel = floor(blockF * ${TILE_PX}.0 + 1e-3);
-    vec2 localPx = mod(texel, ${TILE_PX}.0);
+    vec2 texel = floor(blockF * ${TILE_PX}.0);
 
-    // Sky blocks are half size. The parallax rate is tied to the world size so
-    // that one full trip around the looping world shifts the sky by exactly
-    // three atlas repeats. With an arbitrary rate the sky jumps when the
-    // camera wraps from the last column back to the first.
     ivec2 skySize = textureSize(u_sky, 0);
-    ivec2 skyGrid = skySize / ${TILE_PX};
-    vec2 skyParallax = vec2(skyGrid) * 3.0 / u_worldSize;
+    ivec2 skyGridSize = skySize / ${TILE_PX};
+    vec2 skyParallax = vec2(skyGridSize) * 3.0 / vec2(u_worldSize);
     vec2 skyWorld = u_camera * skyParallax + fromCentre / (u_blockSize * 0.5);
-    vec2 skyTexel = floor(skyWorld * ${TILE_PX}.0 + 1e-3);
-    vec2 skyBlockF = floor(skyTexel / ${TILE_PX}.0);
-    ivec2 skyTile = ivec2(mod(skyBlockF, vec2(skyGrid)));
-    vec2 skyPx = vec2(skyTile * ${TILE_PX}) + mod(skyTexel, ${TILE_PX}.0) + 0.5;
-    vec3 color = texture(u_sky, skyPx / vec2(skySize)).rgb;
+    vec3 color = texture(u_sky, skyWorld * ${TILE_PX}.0 / vec2(skySize)).rgb;
 
-    // The world loops: wrap block coordinates into the world texture.
-    ivec2 block = ivec2(mod(floor(texel / ${TILE_PX}.0), vec2(u_worldSize)));
-    // The world texture holds packed tile bytes; only the low nibble is the
-    // material id. The upper bits are simulation state.
+    ivec2 block = imod(ivec2(floor(blockF)), u_worldSize);
     int id = int(texelFetch(u_world, block, 0).r * 255.0 + 0.5) & 0x0f;
     if (id > 0) {
-        // Pick the atlas tile at this block's position. A world filled with one
-        // material then shows the original 200x200 texture repeated.
-        ivec2 tile = ivec2(mod(vec2(block), ${TILES_PER_SIDE}.0));
-        vec2 tilePx = vec2(tile * ${TILE_PX}) + localPx + 0.5;
-        vec2 uv = tilePx / ${ATLAS_PX}.0;
-        color = texture(u_materials, vec3(uv, float(id - 1))).rgb;
+        ivec2 tile = imod(block, ${TILES_PER_SIDE});
+        vec2 tilePx = vec2(tile * ${TILE_PX}) + mod(blockF, 1.0) * ${TILE_PX}.0;
+        color = texture(u_materials, vec3(tilePx / ${ATLAS_PX}.0, float(id - 1))).rgb;
     }
 
     outColor = vec4(color, 1.0);
@@ -112,7 +105,9 @@ function createProgram(gl) {
     gl.deleteShader(vs);
     gl.deleteShader(fs);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        throw new Error(`World program failed to link: ${gl.getProgramInfoLog(program)}`);
+        throw new Error(
+            `World program failed to link: ${gl.getProgramInfoLog(program)}`,
+        );
     }
     return program;
 }
@@ -127,16 +122,21 @@ function loadImage(url) {
 }
 
 function createState(gl) {
+    states.set(gl, { ready: false });
     const program = createProgram(gl);
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     const buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     // Two triangles making one full-screen square in clip space.
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
-        -1, -1, 1, -1, -1, 1,
-        -1, 1, 1, -1, 1, 1,
-    ]), gl.STATIC_DRAW);
+    gl.bufferData(
+        gl.ARRAY_BUFFER,
+        new Float32Array([
+            -1, -1, 1, -1, -1, 1,
+            -1, 1, 1, -1, 1, 1,
+        ]),
+        gl.STATIC_DRAW,
+    );
     const position = gl.getAttribLocation(program, "a_position");
     gl.enableVertexAttribArray(position);
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
@@ -148,19 +148,21 @@ function createState(gl) {
     const worldTex = gl.createTexture();
     const materialTex = gl.createTexture();
     const skyTex = gl.createTexture();
-    // materialTex is a TEXTURE_2D_ARRAY; binding it to TEXTURE_2D here would
-    // lock it to the wrong target and break every later array upload.
-    for (const tex of [worldTex, skyTex]) {
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    }
+
+    gl.bindTexture(gl.TEXTURE_2D, worldTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
     const state = {
-        program, vao, worldTex, materialTex, skyTex,
-        worldWidth: 0, worldHeight: 0,
+        program,
+        vao,
+        worldTex,
+        materialTex,
+        skyTex,
+        worldWidth: 0,
+        worldHeight: 0,
         ready: false,
         uniforms: {
             resolution: gl.getUniformLocation(program, "u_resolution"),
@@ -177,26 +179,61 @@ function createState(gl) {
     Promise.all([
         loadImage(SKY_URL),
         ...ids.map((id) => loadImage(MATERIALS[id])),
-    ]).then(([skyImage, ...materialImages]) => {
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, materialTex);
-        gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, ATLAS_PX, ATLAS_PX, LAYER_COUNT);
-        materialImages.forEach((image, i) => {
-            gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, ATLAS_PX, ATLAS_PX, 1,
-                gl.RGBA, gl.UNSIGNED_BYTE, image);
-        });
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    ])
+        .then(([skyImage, ...materialImages]) => {
+            gl.bindTexture(gl.TEXTURE_2D_ARRAY, materialTex);
+            gl.texStorage3D(
+                gl.TEXTURE_2D_ARRAY,
+                1,
+                gl.RGBA8,
+                ATLAS_PX,
+                ATLAS_PX,
+                LAYER_COUNT,
+            );
+            materialImages.forEach((image, i) => {
+                gl.texSubImage3D(
+                    gl.TEXTURE_2D_ARRAY,
+                    0,
+                    0,
+                    0,
+                    i,
+                    ATLAS_PX,
+                    ATLAS_PX,
+                    1,
+                    gl.RGBA,
+                    gl.UNSIGNED_BYTE,
+                    image,
+                );
+            });
+            gl.texParameteri(
+                gl.TEXTURE_2D_ARRAY,
+                gl.TEXTURE_MIN_FILTER,
+                gl.LINEAR,
+            );
+            gl.texParameteri(
+                gl.TEXTURE_2D_ARRAY,
+                gl.TEXTURE_MAG_FILTER,
+                gl.LINEAR,
+            );
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
+            gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
 
-        gl.bindTexture(gl.TEXTURE_2D, skyTex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, skyImage);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        state.ready = true;
-    }).catch((error) => console.error(error));
+            gl.bindTexture(gl.TEXTURE_2D, skyTex);
+            gl.texImage2D(
+                gl.TEXTURE_2D,
+                0,
+                gl.RGBA,
+                gl.RGBA,
+                gl.UNSIGNED_BYTE,
+                skyImage,
+            );
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+            state.ready = true;
+        })
+        .catch((error) => console.error(error));
 
     states.set(gl, state);
     return state;
@@ -206,12 +243,46 @@ function uploadWorld(gl, state, world) {
     const { width, height, data } = world;
     gl.bindTexture(gl.TEXTURE_2D, state.worldTex);
     if (state.worldWidth === width && state.worldHeight === height) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, data);
+        gl.texSubImage2D(
+            gl.TEXTURE_2D,
+            0,
+            0,
+            0,
+            width,
+            height,
+            gl.RED,
+            gl.UNSIGNED_BYTE,
+            data,
+        );
     } else {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0,
-            gl.RED, gl.UNSIGNED_BYTE, data);
+        gl.texImage2D(
+            gl.TEXTURE_2D,
+            0,
+            gl.R8,
+            width,
+            height,
+            0,
+            gl.RED,
+            gl.UNSIGNED_BYTE,
+            data,
+        );
         state.worldWidth = width;
         state.worldHeight = height;
+    }
+}
+
+function splitViewport(width, height, [splitWidth, splitHeight], cb) {
+    let i = 0;
+    for (let y = 0; y < height; y += splitHeight) {
+        for (let x = 0; x < width; x += splitWidth) {
+            if ((++i) > 8) return; // Unbounded rendering can crash GPUs
+            cb(
+                x,
+                y,
+                Math.min(width, x + splitWidth),
+                Math.min(height, x + splitHeight),
+            );
+        }
     }
 }
 
@@ -221,24 +292,29 @@ function uploadWorld(gl, state, world) {
  * `cameraX` / `cameraY` are the camera centre in blocks; `scale` multiplies the
  * global BLOCK_SIZE to get the on-screen size of one block.
  */
-export function renderWorld(gl, world, cameraX = 0, cameraY = 0, scale = 1) {
+export function renderWorld(gl, world, cameraX, cameraY, scale) {
     if (!gl) return;
     const state = states.get(gl) || createState(gl);
+    if (!state.ready) {
+        gl.clearColor(0.5, 0.5, 0.5, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        return;
+    }
+
     const width = gl.canvas.width;
     const height = gl.canvas.height;
-
-    gl.viewport(0, 0, width, height);
-    gl.clearColor(0.11, 0.12, 0.15, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    if (!state.ready) return;
+    const maxViewportDims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) || [
+        width,
+        height,
+    ];
 
     uploadWorld(gl, state, world);
 
     gl.useProgram(state.program);
     gl.uniform2f(state.uniforms.resolution, width, height);
     gl.uniform2f(state.uniforms.camera, cameraX, cameraY);
-    gl.uniform1f(state.uniforms.blockSize, BLOCK_SIZE * Math.max(0.01, scale));
-    gl.uniform2f(state.uniforms.worldSize, world.width, world.height);
+    gl.uniform1f(state.uniforms.blockSize, BLOCK_SIZE * scale);
+    gl.uniform2i(state.uniforms.worldSize, world.width, world.height);
 
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, state.worldTex);
@@ -251,6 +327,9 @@ export function renderWorld(gl, world, cameraX = 0, cameraY = 0, scale = 1) {
     gl.uniform1i(state.uniforms.sky, 2);
 
     gl.bindVertexArray(state.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    splitViewport(width, height, maxViewportDims, (x, y, w, h) => {
+        gl.viewport(x, y, w, h);
+        gl.drawArrays(gl.TRIANGLES, 0, 6);
+    });
     gl.bindVertexArray(null);
 }

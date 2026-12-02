@@ -2,6 +2,7 @@
 import { FireSystem } from "./render/fire.mjs";
 import { ART_HEIGHT, renderPlayer } from "./render/player.mjs";
 import { ZAP_ORIGINS } from "./render/zap-origin-data.mjs";
+import { ZapSystem } from "./render/zap.mjs";
 import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
 
 export const GROUND_Y = 32;
@@ -37,10 +38,9 @@ const MAX_STEPS_PER_FRAME = 64;
 const BURN_MS = 5000; // how long the player stays on fire after touching lava
 const WALK_GRACE_MS = 50;
 
-// The body reaches two blocks out to either side of the player's centre.
-const BODY_HALF_WIDTH = 1.5;
+const BODY_WIDTH = 3;
 const MAX_STEP = 0.25; // sweep in small steps so walls can't be tunnelled through
-const LIFT_RATE = 30;  // blocks per second when rising out of a solid block
+const LIFT_RATE = 30; // blocks per second when rising out of a solid block
 const EPS = 1e-6;
 
 const CONTROL_KEYS = new Set([
@@ -59,13 +59,13 @@ export class Player {
     constructor(name) {
         this.name = name;
         this.x = 0;
-        this.y = 16; // start in open space, clear of the wrapped roof
+        this.y = 16;
         this.height = 7;
         this.walking = false;
         this.jumping = false;
         this.flipped = false;
-        // Overwritten with the exact per-frame nail position on first render.
         const artScale = this.height * BLOCK_SIZE / ART_HEIGHT;
+        // Overwritten with the exact per-frame nail position on first render.
         this.zapOrigin = {
             x: ZAP_ORIGINS.stand[0][0] * artScale,
             y: ZAP_ORIGINS.stand[0][1] * artScale,
@@ -75,8 +75,8 @@ export class Player {
         this.vy = 0;
         this.onGround = false;
         this.inFluid = false;
-        this.onLava = false;
-        this.onWater = false;
+        this.inLava = false;
+        this.inWater = false;
         this.stepAccumulator = 0;
         this.walkGrace = 0;
         this.keys = new Set();
@@ -120,15 +120,15 @@ export class Player {
     }
 
     get columns() {
-        const from = Math.floor(this.x - BODY_HALF_WIDTH + EPS);
-        const to = Math.floor(this.x + BODY_HALF_WIDTH - EPS);
+        const from = Math.floor(this.x - BODY_WIDTH / 2 + EPS);
+        const to = Math.floor(this.x + BODY_WIDTH / 2 - EPS);
         return [from, to];
     }
 
     /** Every block the player's body currently overlaps. */
     *bodyBlocks(world, x = this.x, y = this.y) {
-        const from = Math.floor(x - BODY_HALF_WIDTH + EPS);
-        const to = Math.floor(x + BODY_HALF_WIDTH - EPS);
+        const from = Math.floor(x - BODY_WIDTH / 2 + EPS);
+        const to = Math.floor(x + BODY_WIDTH / 2 - EPS);
         const top = Math.floor(y - this.height + EPS);
         const bottom = Math.floor(y - EPS);
         for (let row = top; row <= bottom; row++) {
@@ -334,9 +334,9 @@ export class Player {
 
         if (world) {
             const { feet, above } = this.sampleTiles(world);
-            this.onLava = feet === Blocks.LAVA || above === Blocks.LAVA;
-            this.onWater = feet === Blocks.WATER || above === Blocks.WATER;
             this.inFluid = this.isLiquid(feet) || this.isLiquid(above);
+            this.inLava = feet === Blocks.LAVA || above === Blocks.LAVA;
+            this.inWater = feet === Blocks.WATER || above === Blocks.WATER;
             // §=E§: grounded when the feet tile is non-liquid, or liquid
             // while up is held (the original's buoyant jump). Body-wide
             // support keeps this stable while the player straddles an edge.
@@ -344,7 +344,7 @@ export class Player {
             this.onGround = landed || this.hasSupport(world)
                 || (this.isLiquid(feet) && this.up);
         } else {
-            this.onLava = this.onWater = this.inFluid = false;
+            this.inLava = this.inWater = this.inFluid = false;
             this.onGround = landed;
         }
     }
@@ -372,10 +372,10 @@ export class Player {
         }
         this.jumping = !this.onGround;
 
-        if (this.onWater) {
+        if (this.inWater) {
             if (this.burning) this.fire.clear();
             this.burnRemaining = 0;
-        } else if (this.onLava) {
+        } else if (this.inLava) {
             this.burnRemaining = BURN_MS;
         } else {
             this.burnRemaining = Math.max(0, this.burnRemaining - delta);
