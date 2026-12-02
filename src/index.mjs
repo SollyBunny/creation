@@ -1,6 +1,7 @@
 import { frameTiming, tickFrame } from "./frame-timing.mjs";
 import { Player } from "./player.mjs";
 import { renderWorld } from "./render/world.mjs";
+import { ZapSystem } from "./render/zap.mjs";
 import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.mjs";
 
 /** @type {HTMLCanvasElement} */
@@ -54,6 +55,7 @@ function resize() {
 }
 
 const player = new Player("Aura");
+const zaps = new ZapSystem();
 
 resize();
 let world = createWorld();
@@ -93,6 +95,10 @@ function wrap(value, size) {
 function putCell(wx, wy, block) {
     if (world.get(wx, wy) === block) return;
     world.place(wx, wy, block);
+    // §^E§/§4,§.as §1§/§2§ spawn a poof + ZapAnimGraphic for every tile update
+    // that changes a cell, including erasing to air (final.§&3§ = 0). Changes
+    // made by the local tile simulation are local-only in Flash and don't zap.
+    zaps.spawn(player, wx, wy, world.width, world.height);
 }
 
 /** Bresenham between two wrapped cells. The delta takes the short way around
@@ -184,6 +190,7 @@ function frame() {
         stepAccumulator -= STEP_MS;
     }
 
+    zaps.update(delta);
     player.update(delta, world);
     camera.x = snapCamera(player.x);
     camera.y = snapCamera(player.y - player.height / 2);
@@ -200,6 +207,7 @@ function frame() {
 
     const feet = toScreen(player.x, player.y);
     player.render(ctx, feet.x, feet.y);
+    zaps.draw(ctx, toScreen);
 
     const fps = (value) => isFinite(value) ? value.toFixed(1) : "--";
 

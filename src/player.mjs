@@ -1,6 +1,7 @@
 // Player state, physics and input. All coordinates are in blocks.
 import { FireSystem } from "./render/fire.mjs";
 import { ART_HEIGHT, renderPlayer } from "./render/player.mjs";
+import { ZAP_ORIGINS } from "./render/zap-origin-data.mjs";
 import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
 
 export const GROUND_Y = 32;
@@ -63,6 +64,12 @@ export class Player {
         this.walking = false;
         this.jumping = false;
         this.flipped = false;
+        // Overwritten with the exact per-frame nail position on first render.
+        const artScale = this.height * BLOCK_SIZE / ART_HEIGHT;
+        this.zapOrigin = {
+            x: ZAP_ORIGINS.stand[0][0] * artScale,
+            y: ZAP_ORIGINS.stand[0][1] * artScale,
+        };
 
         this.vx = 0;
         this.vy = 0;

@@ -1,4 +1,5 @@
 import { PlankAnimator } from "./plank-render.mjs";
+import { ZAP_ORIGINS } from "./zap-origin-data.mjs";
 import { frameTiming } from "../frame-timing.mjs";
 
 // Foot-to-head height of the plank artwork in its own SWF pixels.
@@ -37,6 +38,18 @@ function advance(player) {
 export function renderPlayer(ctx, player, x, y, height) {
     const clip = advance(player);
     const scale = height / ART_HEIGHT;
+
+    // §2C§() starts the zap at the plank's nail.head marker, measured from the
+    // state graphic's origin (the player object's anchor), not from the foot
+    // centre this renderer pins to (x, y). Keep that point for the effect
+    // system (one frame stale is fine — pointer events fire between renders).
+    const visible = clip.visible;
+    const nail = ZAP_ORIGINS[visible.state]?.[visible.frame] ?? ZAP_ORIGINS.stand[0];
+    player.zapOrigin = {
+        x: (player.flipped ? -1 : 1) * nail[0] * scale,
+        y: nail[1] * scale,
+    };
+
     ctx.save();
     ctx.translate(x, y);
     ctx.scale((player.flipped ? -1 : 1) * scale, scale);
