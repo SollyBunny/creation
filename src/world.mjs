@@ -81,13 +81,11 @@ function flipTendency(byte) {
     return byte ^ FLAG_TENDENCY;
 }
 
-/** Fresh byte for a newly created tile. The original derives the initial
- * left/right tendency from (x + y) parity; plasma starts out supported. */
-function tileByte(type, x, y) {
-    let byte = type & TYPE_MASK;
-    if ((x + y) & 1) byte |= FLAG_TENDENCY;
-    if (matterOf(type) === Matter.ANCHOR) byte |= FLAG_SECURE;
-    return byte;
+/** Fresh byte for a newly created tile. Tendency starts at LEFT (the backing
+ * field's default); plasma starts out permanently supported. */
+function tileByte(type, _x = 0, _y = 0) {
+    const byte = type & TYPE_MASK;
+    return matterOf(type) === Matter.ANCHOR ? byte | FLAG_SECURE : byte;
 }
 
 /** How each block interacts with the player's body. */
@@ -123,9 +121,12 @@ export class World {
         // entirely in `data`; these arrays are rebuilt each step.
         this.active = [];
         this.vacated = [];
-        // Used for the one-hop support relaxation (see markSupport).
-        this.supportSet = [];
-        this.supportClear = [];
+        // Vacancies created by user edits between steps (removeTile/setTile
+        // bookkeeping in the original map).
+        this.pendingVacated = [];
+        // Scratch for the security flood (§!1§ appends to the work vector).
+        this.work = [];
+        this.queued = new Uint8Array(width * height);
     }
 
     index(x, y) {
@@ -176,7 +177,14 @@ export class World {
 
     place(x, y, block) {
         if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
-        this.data[this.index(x, y)] = tileByte(block, x, y);
+        const i = this.index(x, y);
+        const old = this.data[i];
+        this.data[i] = tileByte(block, x, y);
+        // The original's setTile(null) records the cell as vacated, and
+        // addTile() starts a cascade when an insecure tile is placed. Queue
+        // the cell so the next step can unsecure neighbours and let liquids
+        // flow into it — otherwise secure water stays contained by a hole.
+        if (old & TYPE_MASK) this.pendingVacated.push(i);
     }
 
     // ------------------------------------------------------------------
@@ -197,6 +205,11 @@ export class World {
             if (b & TYPE_MASK) data[i] = b & ~FLAG_MOVED;
         }
         this.vacated.length = 0;
+        // Pick up cells emptied (or refilled) by edits since the last step.
+        for (let k = 0; k < this.pendingVacated.length; k++) {
+            this.vacated.push(this.pendingVacated[k]);
+        }
+        this.pendingVacated.length = 0;
 
         // §return§ scans x-major, top to bottom inside each column. That
         // order matters: diagonal/vertical interactions are order-dependent.
@@ -205,89 +218,106 @@ export class World {
         for (let x = 0; x < this.width; x++) {
             for (let y = 0; y < this.height; y++) {
                 const i = this.index(x, y);
-                if (data[i] & TYPE_MASK) active.push(i);
+                // §return§ gathers only insecure tiles; secure ones are
+                // excluded from reactions, security and movement.
+                if ((data[i] & TYPE_MASK) && !(data[i] & FLAG_SECURE)) active.push(i);
             }
         }
 
-        // §]3§.doChemicalReactions, then §!1§/§-$§, then processVacatedTiles.
+        // §]3§: reactions, §!1§ security flood, §-$§ movement, vacancy cascade.
         for (let k = 0; k < active.length; k++) this.react(active[k]);
-        this.markSupport();
-        for (let k = 0; k < active.length; k++) this.considerSecurity(active[k]);
-        for (let k = 0; k < active.length; k++) this.moveAt(active[k]);
+        this.securityFlood(active);
+        // §-$§ takes a length snapshot; tiles appended during the flood are
+        // included, but the move pass never appends more.
+        const count = active.length;
+        for (let k = 0; k < count; k++) this.moveAt(active[k]);
         this.processVacated();
     }
 
-    /** Static support (§do§.considerSecurity). A solid is secure when one of
-     * its four neighbours is already a secure static tile or a plasma anchor.
-     * The original tracks a §#3§ hop distance to the anchor and only advances
-     * one hop per step, so support relaxes outward gradually rather than
-     * flooding the whole world at once. */
-    markSupport() {
-        const data = this.data;
-        const w = this.width, h = this.height;
-        const set = this.supportSet;
-        const clear = this.supportClear;
-        set.length = 0;
-        clear.length = 0;
-        for (let x = 0; x < w; x++) {
-            for (let y = 0; y < h; y++) {
-                const i = this.index(x, y);
-                const b = data[i];
-                if (!b || matterOf(typeOf(b)) !== Matter.STATIC) continue;
-                let supported = false;
-                for (let d = 0; d < 4; d++) {
-                    const nb = this.byteWrapped(x + DX[d], y + DY[d]);
-                    if (!(nb & FLAG_SECURE)) continue;
-                    const matter = matterOf(typeOf(nb));
-                    if (matter === Matter.ANCHOR || matter === Matter.STATIC) {
-                        supported = true;
-                        break;
-                    }
-                }
-                if (supported && !(b & FLAG_SECURE)) set.push(i);
-                else if (!supported && (b & FLAG_SECURE)) clear.push(i);
-            }
+    /** §]3§.§!1§ / native: a full transitive flood. considerSecurity() runs
+     * on every insecure tile; a tile that becomes secure (and is not liquid)
+     * appends its insecure non-liquid neighbours to the work vector, which
+     * is iterated with a dynamic length in the very same call. */
+    securityFlood(active) {
+        const work = this.work;
+        const queued = this.queued;
+        work.length = 0;
+        queued.fill(0);
+        for (let k = 0; k < active.length; k++) {
+            work.push(active[k]);
+            queued[active[k]] = 1;
         }
-        for (let k = 0; k < set.length; k++) data[set[k]] |= FLAG_SECURE;
-        for (let k = 0; k < clear.length; k++) data[clear[k]] &= ~FLAG_SECURE;
+        for (let i = 0; i < work.length; i++) {
+            const idx = work[i];
+            const b = this.data[idx];
+            if (!b || (b & FLAG_SECURE)) continue;
+            this.considerSecurity(idx);
+            const nb = this.data[idx];
+            if (!(nb & FLAG_SECURE) || matterOf(typeOf(nb)) === Matter.LIQUID) continue;
+            const x = idx % this.width, y = (idx / this.width) | 0;
+            this.native(work, queued, x, y - 1);
+            this.native(work, queued, x, y + 1);
+            this.native(work, queued, x - 1, y);
+            this.native(work, queued, x + 1, y);
+        }
     }
 
-    /** §[C§.considerSecurity / §]!§.considerSecurity. Unlike a flood fill
-     * this recomputes each tile's flag in place, keeping the previous value
-     * available to the reaction pass at the start of the next step. */
+    /** §]3§.native: append an insecure non-liquid neighbour once. */
+    native(work, queued, x, y) {
+        const i = this.index(this.wrapX(x), this.wrapY(y));
+        const b = this.data[i];
+        if (!b || (b & FLAG_SECURE) || queued[i]) return;
+        if (matterOf(typeOf(b)) === Matter.LIQUID) return;
+        work.push(i);
+        queued[i] = 1;
+    }
+
+    /** §do§ / §[C§ / §]!§ considerSecurity implementations. */
     considerSecurity(i) {
         const b = this.data[i];
         if (!(b & TYPE_MASK)) return;
         const matter = matterOf(typeOf(b));
-        if (matter !== Matter.LIQUID && matter !== Matter.RISING) return;
         const x = i % this.width, y = (i / this.width) | 0;
         let secure = false;
-        if (matter === Matter.LIQUID) {
-            // A liquid rests only when the cell below is secure and both
-            // sides are occupied; otherwise it is free to flow.
+        if (matter === Matter.STATIC) {
+            // Supported by any secure static/anchor neighbour. The flood in
+            // securityFlood propagates this transitively in one step.
+            for (let d = 0; d < 4; d++) {
+                const nb = this.byteWrapped(x + DX[d], y + DY[d]);
+                if (!(nb & FLAG_SECURE)) continue;
+                const nm = matterOf(typeOf(nb));
+                if (nm === Matter.STATIC || nm === Matter.ANCHOR) {
+                    secure = true;
+                    break;
+                }
+            }
+        } else if (matter === Matter.LIQUID) {
+            // §[C§: rests when the cell below is secure and both horizontal
+            // neighbours are occupied.
             const below = this.byteWrapped(x, y + 1);
             secure = !!(below & FLAG_SECURE) &&
                 !!(this.byteWrapped(x - 1, y) & TYPE_MASK) &&
                 !!(this.byteWrapped(x + 1, y) & TYPE_MASK);
-        } else {
-            // Electricity is secure only while a conductor sits above it.
+        } else if (matter === Matter.RISING) {
+            // §]!: a non-air, non-steel/water tile directly above makes the
+            // tile secure, and that branch deletes it. Air or a conductor
+            // above leaves it insecure and alive.
             const above = typeOf(this.byteWrapped(x, y - 1));
-            secure = above === Blocks.STEEL || above === Blocks.WATER;
+            if (above !== 0 && above !== Blocks.STEEL && above !== Blocks.WATER) {
+                this.clearCell(x, y);
+                return;
+            }
+            secure = false;
         }
         this.data[i] = secure ? b | FLAG_SECURE : b & ~FLAG_SECURE;
     }
 
-    /** Reactions from §9E§/§0@§ (water), §&5§ (lava) and §]!§ (electricity). */
+    /** Reactions from §9E§/§0@§ (water) and §&5§ (lava). Electricity's
+     * removal happens in considerSecurity (it is deleted when secure). */
     react(i) {
         const b = this.data[i];
         if (!(b & TYPE_MASK)) return;
         const type = typeOf(b);
-
-        if (type === Blocks.ELECTRICITY && !(b & FLAG_SECURE)) {
-            // Unsupported electricity vanishes (§]!§.doChemicalReactions).
-            this.clearCell(i % this.width, (i / this.width) | 0);
-            return;
-        }
         if (type !== Blocks.WATER && type !== Blocks.LAVA) return;
 
         const x = i % this.width, y = (i / this.width) | 0;
@@ -306,10 +336,10 @@ export class World {
                     // Water resting on dirt becomes grass (§0@§, DIR_DOWN).
                     this.setByteWrapped(x, y, tileByte(Blocks.GRASS, x, y));
                 } else if (nt === Blocks.LAVA) {
-                    // The decompiled water/lava branch is truncated; mirror
-                    // lava's rule: lava is quenched to rock.
-                    this.setByteWrapped(nx, ny, 0);
-                    this.setByteWrapped(x, y, tileByte(Blocks.ROCK, x, y));
+                    // Raw bytecode recovers the label FFDec lost: the lava
+                    // cell turns to rock and the water tile is removed.
+                    this.setByteWrapped(nx, ny, tileByte(Blocks.ROCK, nx, ny));
+                    this.clearCell(x, y);
                 }
             } else {
                 if (nt === Blocks.GRASS) {
@@ -326,16 +356,16 @@ export class World {
     }
 
     /** §-$§: one tile's move(). `depth` is the recursive-displacement depth. */
-    moveAt(i, depth = 0) {
+    moveAt(i, depth = 0, force = false) {
         const b = this.data[i];
-        if (!(b & TYPE_MASK) || (b & FLAG_MOVED) || (b & FLAG_SECURE)) return false;
+        if (!(b & TYPE_MASK) || ((b & FLAG_MOVED) && !force) || (b & FLAG_SECURE)) return false;
         const x = i % this.width, y = (i / this.width) | 0;
         const matter = matterOf(typeOf(b));
         let moved = false;
 
         if (matter === Matter.STATIC) {
             // Base tile class §63§: unsupported solids fall straight down.
-            moved = this.tryMove(x, y, x, y + 1, depth);
+            moved = this.tryMove(x, y, x, y + 1, depth, force);
         } else if (matter === Matter.LIQUID) {
             const side = tendencyOf(b) === TENDENCY_LEFT ? -1 : 1;
             // §[C§: when the cell below is liquid and the path is clear, the
@@ -343,87 +373,145 @@ export class World {
             // down, then steps sideways and retries the drop below.
             const below = typeOf(this.byteWrapped(x, y + 1));
             if (matterOf(below) === Matter.LIQUID &&
-                !(this.byteWrapped(x - side, y) & TYPE_MASK) &&
-                !(this.byteWrapped(x, y + 2) & TYPE_MASK)) {
-                moved = this.tryMove(x, y, x + side, y + 1, depth);
+                ((this.byteWrapped(x, y + 2) & TYPE_MASK) ||
+                    (this.byteWrapped(x - side, y) & TYPE_MASK))) {
+                moved = this.tryMove(x, y, x + side, y + 1, depth, force);
             }
-            if (!moved) moved = this.tryMove(x, y, x, y + 1, depth);
+            if (!moved) moved = this.tryMove(x, y, x, y + 1, depth, force);
             if (!moved) {
                 const sx = x + side;
-                if (this.tryMove(x, y, sx, y, depth)) {
+                if (this.tryMove(x, y, sx, y, depth, force)) {
                     moved = true;
-                    this.tryMove(sx, y, sx, y + 1, depth);
+                    this.tryMove(sx, y, sx, y + 1, depth, force);
                 } else {
                     // §63§.§?8§ flips the alternating tendency when blocked.
                     this.data[i] = flipTendency(this.data[i]);
                 }
             }
         } else if (matter === Matter.RISING) {
-            // §]!§: electricity climbs, favouring its current side first.
-            const side = tendencyOf(b) === TENDENCY_RIGHT ? -1 : 1;
-            moved = this.tryMove(x, y, x + side, y, depth) ||
-                this.tryMove(x, y, x, y - 1, depth) ||
-                this.tryMove(x, y, x + side, y - 1, depth);
-            if (!moved) this.data[i] = flipTendency(this.data[i]);
+            // §]!.move(): four conductor-gated phases, then a final climb.
+            // C is §!F§ — only steel/water count as conductors.
+            const D = tendencyOf(b) === TENDENCY_RIGHT ? -1 : 1;
+            const C = (cx, cy) => {
+                const t = typeOf(this.byteWrapped(cx, cy));
+                return t === Blocks.STEEL || t === Blocks.WATER;
+            };
+            let R = false;
+            let found = false;
+
+            if (C(x + D, y)) {
+                found = true;
+                R = C(x + D, y - 1)
+                    ? this.tryMove(x, y, x, y - 1, depth, force)
+                    : this.tryMove(x, y, x + D, y - 1, depth, force);
+            }
+            if (!R && C(x, y + D)) {
+                found = true;
+                R = C(x + 1, y + D)
+                    ? this.tryMove(x, y, x + 1, y, depth, force)
+                    : this.tryMove(x, y, x + 1, y + D, depth, force);
+            }
+            if (!R && C(x - D, y)) {
+                found = true;
+                R = C(x - D, y + 1)
+                    ? this.tryMove(x, y, x, y + 1, depth, force)
+                    : this.tryMove(x, y, x - D, y + 1, depth, force);
+            }
+            if (!R && C(x, y - D)) {
+                found = true;
+                R = C(x - 1, y - D)
+                    ? this.tryMove(x, y, x - 1, y, depth, force)
+                    : this.tryMove(x, y, x - 1, y - D, depth, force);
+            }
+            if (!R && !found) R = this.tryMove(x, y, x, y - 1, depth, force);
+            if (!R) this.data[i] = flipTendency(this.data[i]);
+            moved = R;
         }
         return moved;
     }
 
-    /** §]3§.moveTile. Liquids push an unsecured occupant out of the way
-     * first (recursively, at most five levels deep), then retry the move. */
-    tryMove(fx, fy, tx, ty, depth = 0) {
+    /** §]3§.moveTile. An occupied destination is displaced by recursively
+     * calling the occupant's move() first; only liquids have a depth cap.
+     * `force` mirrors the original's stepNum stamp on the displaced tile. */
+    tryMove(fx, fy, tx, ty, depth = 0, force = false) {
         const sx = this.wrapX(fx), sy = this.wrapY(fy);
         const src = this.index(sx, sy);
         const b = this.data[src];
-        if (!(b & TYPE_MASK) || (b & FLAG_MOVED)) return false;
+        if (!(b & TYPE_MASK) || ((b & FLAG_MOVED) && !force)) return false;
 
         const dx = this.wrapX(tx), dy = this.wrapY(ty);
         const dst = this.index(dx, dy);
         const occupant = this.data[dst];
         if (occupant & TYPE_MASK) {
-            if (depth >= 5 || matterOf(typeOf(b)) !== Matter.LIQUID ||
+            const moverMatter = matterOf(typeOf(b));
+            if ((moverMatter === Matter.LIQUID && depth >= 5) ||
                 (occupant & (FLAG_SECURE | FLAG_MOVED))) {
                 return false;
             }
-            if (!this.moveAt(dst, depth + 1)) return false;
+            // Stamp the occupant before recursion, exactly like the original
+            // sets dest.stepNum = current; this stops cycles and double moves.
+            this.data[dst] = occupant | FLAG_MOVED;
+            if (!this.moveAt(dst, depth + 1, true)) return false;
         }
 
-        // The destination gets the moved bit so it cannot move again this
-        // step; the vacated source is recorded for the cascade.
         this.data[dst] = b | FLAG_MOVED;
         this.clearCell(fx, fy);
         return true;
     }
 
-    /** §]3§.processVacatedTiles / §<<§ / §-E§: when a cell empties, a nearby
-     * unsupported tile (or liquid) can immediately slide into it. */
+    /** §]3§.processVacatedTiles / §<<§ / §-E§. Only secure neighbours are
+     * considered. A static neighbour whose support pointed at the hole is
+     * merely unsecured (it falls on a later step); a liquid neighbour other
+     * than the cell below the hole moves into the hole immediately. */
     processVacated() {
-        const order = [DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT];
+        // [offset to neighbour, direction from that neighbour to the hole]
+        const checks = [
+            [0, -1, DIR_DOWN],
+            [0, 1, DIR_UP],
+            [-1, 0, DIR_RIGHT],
+            [1, 0, DIR_LEFT],
+        ];
         for (let k = 0; k < this.vacated.length; k++) {
             const hole = this.vacated[k];
             if (this.data[hole] & TYPE_MASK) continue;
             const x = hole % this.width, y = (hole / this.width) | 0;
-            for (let d = 0; d < order.length; d++) {
-                const dir = order[d];
-                const nx = this.wrapX(x + DX[dir]);
-                const ny = this.wrapY(y + DY[dir]);
+            for (let d = 0; d < checks.length; d++) {
+                const [ox, oy, dir] = checks[d];
+                const nx = this.wrapX(x + ox), ny = this.wrapY(y + oy);
                 const ni = this.index(nx, ny);
-                let b = this.data[ni];
-                const t = typeOf(b);
-                if (!t || (b & FLAG_MOVED)) continue;
-                const matter = matterOf(t);
-                if (matter === Matter.ANCHOR || matter === Matter.RISING) continue;
-                if (matter === Matter.STATIC && (b & FLAG_SECURE)) {
-                    // §-E§: a supported neighbour loses its support when the
-                    // adjacent cell empties; it falls on a later pass/step.
+                const b = this.data[ni];
+                // §-E§ skips null and already-insecure neighbours.
+                if (!(b & FLAG_SECURE)) continue;
+                const matter = matterOf(typeOf(b));
+                if (matter === Matter.STATIC && matter !== Matter.ANCHOR) {
+                    // §50§ (support direction) is not stored in the byte;
+                    // approximate it by checking for another secure static
+                    // neighbour. Without one, unsecure this tile so that it
+                    // falls on the next step.
+                    let other = false;
+                    for (let d2 = 0; d2 < 4; d2++) {
+                        const ax = this.wrapX(nx + DX[d2]);
+                        const ay = this.wrapY(ny + DY[d2]);
+                        if (ax === x && ay === y) continue;
+                        const nb = this.byteWrapped(ax, ay);
+                        if (!(nb & FLAG_SECURE)) continue;
+                        const nm = matterOf(typeOf(nb));
+                        if (nm === Matter.STATIC || nm === Matter.ANCHOR) {
+                            other = true;
+                            break;
+                        }
+                    }
+                    if (!other) {
+                        this.data[ni] = b & ~FLAG_SECURE;
+                        this.vacated.push(ni);
+                    }
+                } else if (matter === Matter.LIQUID && dir !== DIR_UP) {
                     this.data[ni] = b & ~FLAG_SECURE;
-                    continue;
+                    const tendency = nx < x ? TENDENCY_LEFT
+                        : nx > x ? TENDENCY_RIGHT : tendencyOf(b);
+                    this.data[ni] = withTendency(this.data[ni], tendency);
+                    if (this.tryMove(nx, ny, x, y, 0)) break;
                 }
-                if (matter === Matter.LIQUID) b &= ~FLAG_SECURE;
-                const tendency = nx < x ? TENDENCY_LEFT
-                    : nx > x ? TENDENCY_RIGHT : tendencyOf(b);
-                this.data[ni] = withTendency(b, tendency);
-                if (this.tryMove(nx, ny, x, y)) break;
             }
         }
     }
