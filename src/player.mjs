@@ -4,12 +4,37 @@ import { ART_HEIGHT, renderPlayer } from "./render/player.mjs";
 import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
 
 export const GROUND_Y = 32;
-const WALK_SPEED = 15; // blocks per second
-const JUMP_SPEED = -31;
-const GRAVITY = 90;
-const FAST_FALL = 180;
-const WALK_GRACE_MS = 50;
+
+// Original physics from the v33 decomp, local-player class §;J§/§@$§.
+// The shipped AS is full of junk branches; `ffdec -deobfuscate max <swf> <out>`
+// then exporting scripts gives clean code. The original map works in pixels
+// with 10 px tiles (§^E§/§ >§, §8@§), so these per-step values are divided
+// by 10 to get block units:
+//
+//   §>9§ = 5          ms per step (200 Hz)        -> PHYSICS_STEP_MS
+//   §53§ = 1          px/step walk                -> 20 blocks/s
+//   jump §+G§ = -1    px/step                     -> -20 blocks/s, 5-block apex
+//   §@I§ = 0.01       px/step² gravity            -> 40 blocks/s²
+//   §-7§ = §1%§ = 4.9 px/step speed clamp         -> ±0.49 blocks/step
+//   in fluid: vx *= 0.6, vy *= 0.95 (0.995 with down held)
+//
+// There is no horizontal acceleration and no ground friction: §class§ sets
+// vx straight from the keys on every step, and skips gravity while grounded.
+// Two features from the previous build are kept on top of that model, per
+// request: holding down doubles gravity (fast fall) and drops through metal.
+export const PHYSICS_STEP_MS = 5;
+const WALK_SPEED = 0.1;
+const JUMP_SPEED = -0.1;
+const GRAVITY = 0.001;
+const FAST_FALL = 0.002; // blocks per step², twice the original gravity
+const MAX_SPEED = 0.49;
+const FLUID_X_DAMP = 0.6;
+const FLUID_Y_DAMP = 0.95;
+const FLUID_DOWN_DAMP = 0.995;
+const MAX_STEPS_PER_FRAME = 64;
+
 const BURN_MS = 5000; // how long the player stays on fire after touching lava
+const WALK_GRACE_MS = 50;
 
 // The body reaches two blocks out to either side of the player's centre.
 const BODY_HALF_WIDTH = 1.5;
@@ -25,6 +50,10 @@ function wrap(value, size) {
     return ((value % size) + size) % size;
 }
 
+function clamp(value, lo, hi) {
+    return value < lo ? lo : value > hi ? hi : value;
+}
+
 export class Player {
     constructor(name) {
         this.name = name;
@@ -35,22 +64,23 @@ export class Player {
         this.jumping = false;
         this.flipped = false;
 
+        this.vx = 0;
         this.vy = 0;
         this.onGround = false;
+        this.inFluid = false;
+        this.onLava = false;
+        this.onWater = false;
+        this.stepAccumulator = 0;
         this.walkGrace = 0;
         this.keys = new Set();
         this.fire = new FireSystem();
-        this.inFluid = false;
         this.burnRemaining = 0;
 
+        // The original reads held keys in each 5 ms step (§[?§). Jump is not
+        // an edge-triggered impulse: up && grounded is re-tested every step.
         window.addEventListener("keydown", (event) => {
             const key = event.key.toLowerCase();
             if (CONTROL_KEYS.has(key)) event.preventDefault();
-            if ((key === "w" || key === " " || key === "arrowup")
-                && (this.onGround || this.inFluid) && !event.repeat) {
-                this.vy = JUMP_SPEED;
-                this.onGround = false;
-            }
             this.keys.add(key);
         });
         window.addEventListener("keyup", (event) => this.keys.delete(event.key.toLowerCase()));
@@ -61,9 +91,25 @@ export class Player {
         return this.burnRemaining > 0;
     }
 
+    get left() {
+        return this.keys.has("a") || this.keys.has("arrowleft");
+    }
+
+    get right() {
+        return this.keys.has("d") || this.keys.has("arrowright");
+    }
+
+    get up() {
+        return this.keys.has("w") || this.keys.has(" ") || this.keys.has("arrowup");
+    }
+
+    get down() {
+        return this.keys.has("s") || this.keys.has("arrowdown");
+    }
+
     /** Holding down lets the player drop through metal platforms. */
     get dropping() {
-        return this.keys.has("s") || this.keys.has("arrowdown");
+        return this.down;
     }
 
     get columns() {
@@ -85,43 +131,39 @@ export class Player {
         }
     }
 
+    /** Blocks that stop movement from every direction. */
+    isBlocking(type) {
+        return type === Blocks.ELECTRICITY || collisionOf(type) === Collision.SOLID;
+    }
+
+    /** Surfaces that can hold the player up from above. Metal is a one-way
+     * platform: it holds while down is released, and is passed through while
+     * down is held. */
+    isStandable(type) {
+        return this.isBlocking(type)
+            || (collisionOf(type) === Collision.PLATFORM && !this.dropping);
+    }
+
+    isLiquid(type) {
+        return type === Blocks.WATER || type === Blocks.LAVA;
+    }
+
+    /** The original checks a single point at the player's feet and the tile
+     * directly above it (§=E§), not the whole body, for ground / fluid / fire. */
+    sampleTiles(world) {
+        const col = Math.floor(this.x + EPS);
+        const row = Math.floor(this.y + EPS);
+        return {
+            feet: world.getWrapped(col, row),
+            above: world.getWrapped(col, row - 1),
+        };
+    }
+
     collidesSolid(world, x, y) {
         for (const block of this.bodyBlocks(world, x, y)) {
-            if (collisionOf(block) === Collision.SOLID) return true;
+            if (this.isBlocking(block)) return true;
         }
         return false;
-    }
-
-    /** Water or lava anywhere in the body makes the player sink slowly. */
-    overlapsFluid(world) {
-        for (const block of this.bodyBlocks(world)) {
-            if (collisionOf(block) === Collision.FLUID) return true;
-        }
-        return false;
-    }
-
-    /** Lava anywhere in the body ignites the player. Water is a fluid too,
-     * but it isn't lava, so it must be told apart by block type. */
-    overlapsLava(world) {
-        for (const block of this.bodyBlocks(world)) {
-            if (block === Blocks.LAVA) return true;
-        }
-        return false;
-    }
-
-    /** Water anywhere in the body puts out the flames. */
-    overlapsWater(world) {
-        for (const block of this.bodyBlocks(world)) {
-            if (block === Blocks.WATER) return true;
-        }
-        return false;
-    }
-
-    /** True for a surface that can hold the player up from above.
-     * Water and lava are never surfaces — you sink through them. */
-    isStandable(type) {
-        return type === Collision.SOLID
-            || (type === Collision.PLATFORM && !this.dropping);
     }
 
     /** First row whose top surface the feet cross while falling, if any. */
@@ -132,36 +174,33 @@ export class Player {
         const [from, to] = this.columns;
         for (let row = first; row <= last; row++) {
             for (let col = from; col <= to; col++) {
-                if (this.isStandable(collisionOf(world.getWrapped(col, row)))) {
-                    return row;
-                }
+                if (this.isStandable(world.getWrapped(col, row))) return row;
             }
         }
         return null;
     }
 
-    /** Surface the head bumps into while rising. Platforms are jumped through. */
+    /** Surface the head bumps into while rising. */
     ceilingAt(world, fromY, toY) {
         const start = Math.floor(fromY - this.height + EPS);
         const end = Math.ceil(toY - this.height - EPS);
         const [from, to] = this.columns;
         for (let surface = start; surface >= end; surface--) {
             for (let col = from; col <= to; col++) {
-                if (collisionOf(world.getWrapped(col, surface - 1)) === Collision.SOLID) {
-                    return surface;
-                }
+                if (this.isBlocking(world.getWrapped(col, surface - 1))) return surface;
             }
         }
         return null;
     }
 
+    /** Any standable block under any part of the body. Using a feet-point
+     * sample alone flickers when the player straddles an edge: the point is
+     * over air every other step while the body is still supported. */
     hasSupport(world) {
         const row = Math.floor(this.y + EPS);
         const [from, to] = this.columns;
         for (let col = from; col <= to; col++) {
-            if (this.isStandable(collisionOf(world.getWrapped(col, row)))) {
-                return true;
-            }
+            if (this.isStandable(world.getWrapped(col, row))) return true;
         }
         return false;
     }
@@ -210,7 +249,6 @@ export class Player {
             }
         }
         this.vy = 0;
-        this.onGround = this.hasSupport(world);
     }
 
     moveHorizontal(dx, world) {
@@ -226,15 +264,16 @@ export class Player {
         }
     }
 
+    /** Returns true if this step ended with the feet on a surface. */
     moveVertical(dy, world) {
         if (!world) {
             this.y += dy;
             if (this.y >= GROUND_Y) {
                 this.y = GROUND_Y;
                 this.vy = 0;
-                this.onGround = true;
+                return true;
             }
-            return;
+            return false;
         }
         const steps = Math.max(1, Math.ceil(Math.abs(dy) / MAX_STEP));
         for (let i = 0; i < steps; i++) {
@@ -245,33 +284,69 @@ export class Player {
                 if (row !== null) {
                     this.y = row;
                     this.vy = 0;
-                    this.onGround = true;
-                    return;
+                    return true;
                 }
             } else if (dy < 0) {
                 const surface = this.ceilingAt(world, fromY, toY);
                 if (surface !== null) {
                     this.y = surface + this.height;
                     this.vy = 0;
-                    return;
+                    return false;
                 }
             }
             if (this.collidesSolid(world, this.x, toY)) {
                 this.vy = 0;
-                return;
+                return false;
             }
             this.y = toY;
+        }
+        return false;
+    }
+
+    /** One 5 ms physics step, ported from §@$§.step()/§class§()/move()/§=E§. */
+    step(stepMs, world) {
+        // §class§ — vx is absolute, never accelerated; gravity is skipped
+        // while grounded, then jump overwrites vy. Fluid damping applies
+        // after gravity, and both axes are clamped at the end.
+        this.vx = this.right ? WALK_SPEED : this.left ? -WALK_SPEED : 0;
+        if (this.onGround) this.vy = 0;
+        else this.vy += this.dropping ? FAST_FALL : GRAVITY;
+        if (this.up && this.onGround) this.vy = JUMP_SPEED;
+        if (this.inFluid) {
+            this.vx *= FLUID_X_DAMP;
+            this.vy *= this.down ? FLUID_DOWN_DAMP : FLUID_Y_DAMP;
+        }
+        this.vx = clamp(this.vx, -MAX_SPEED, MAX_SPEED);
+        this.vy = clamp(this.vy, -MAX_SPEED, MAX_SPEED);
+
+        if (world) this.depenetrate(world, stepMs / 1000);
+        const landed = this.moveVertical(this.vy, world);
+        // Horizontal movement is swept separately so a wall is not tunnelled
+        // through at the original's 4.9 px/step terminal speed.
+        if (world) this.moveHorizontal(this.vx, world);
+
+        if (world) {
+            const { feet, above } = this.sampleTiles(world);
+            this.onLava = feet === Blocks.LAVA || above === Blocks.LAVA;
+            this.onWater = feet === Blocks.WATER || above === Blocks.WATER;
+            this.inFluid = this.isLiquid(feet) || this.isLiquid(above);
+            // §=E§: grounded when the feet tile is non-liquid, or liquid
+            // while up is held (the original's buoyant jump). Body-wide
+            // support keeps this stable while the player straddles an edge.
+            // Metal only counts while down is released, so it can be dropped through.
+            this.onGround = landed || this.hasSupport(world)
+                || (this.isLiquid(feet) && this.up);
+        } else {
+            this.onLava = this.onWater = this.inFluid = false;
+            this.onGround = landed;
         }
     }
 
     update(delta, world) {
-        const dt = delta / 1000;
-        const left = this.keys.has("a") || this.keys.has("arrowleft");
-        const right = this.keys.has("d") || this.keys.has("arrowright");
-        const dir = Number(right) - Number(left);
         const activeWorld = world && world.width > 0 ? world : null;
 
         // Keep the walk clip running through brief taps and direction swaps.
+        const dir = Number(this.right) - Number(this.left);
         if (dir !== 0) {
             this.walkGrace = WALK_GRACE_MS;
             this.flipped = dir < 0;
@@ -280,44 +355,24 @@ export class Player {
         }
         this.walking = this.walkGrace > 0;
 
-        if (activeWorld) this.depenetrate(activeWorld, dt);
-
-        this.moveHorizontal(dir * WALK_SPEED * dt, activeWorld);
-
-        // Water and lava slow the descent: entering halves the current speed,
-        // and gravity stays halved for as long as the body is submerged.
-        const inFluid = activeWorld ? this.overlapsFluid(activeWorld) : false;
-        const inLava = activeWorld ? this.overlapsLava(activeWorld) : false;
-        const inWater = activeWorld ? this.overlapsWater(activeWorld) : false;
-        if (inFluid && !this.inFluid) this.vy *= 0.5;
-        this.inFluid = inFluid;
-
-        if (this.onGround && activeWorld && !this.hasSupport(activeWorld)) {
-            this.onGround = false;
-        }
-
-        if (!this.onGround) {
-            const gravity = inFluid ? GRAVITY * 0.5
-                : (this.dropping ? FAST_FALL : GRAVITY);
-            this.vy += gravity * dt;
-            this.moveVertical(this.vy * dt, activeWorld);
+        // The original runs a fixed 5 ms step from ENTER_FRAME (§@$§).
+        this.stepAccumulator += delta;
+        let steps = 0;
+        while (this.stepAccumulator >= PHYSICS_STEP_MS && steps < MAX_STEPS_PER_FRAME) {
+            this.stepAccumulator -= PHYSICS_STEP_MS;
+            this.step(PHYSICS_STEP_MS, activeWorld);
+            steps++;
         }
         this.jumping = !this.onGround;
 
-        // Touching lava re-ignites the player; water puts the fire out. Sample
-        // before and after moving vertically so a fast pass through a fluid
-        // still counts. Away from both, the 5-second burn timer ticks down.
-        const touchedLava = activeWorld && (inLava || this.overlapsLava(activeWorld));
-        const touchedWater = activeWorld && (inWater || this.overlapsWater(activeWorld));
-        if (touchedWater) {
+        if (this.onWater) {
             if (this.burning) this.fire.clear();
             this.burnRemaining = 0;
-        } else if (touchedLava) {
+        } else if (this.onLava) {
             this.burnRemaining = BURN_MS;
         } else {
             this.burnRemaining = Math.max(0, this.burnRemaining - delta);
         }
-
         this.fire.update(delta, this.burning);
     }
 
