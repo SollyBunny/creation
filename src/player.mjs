@@ -155,14 +155,14 @@ export class Player {
         return type === Blocks.WATER || type === Blocks.LAVA;
     }
 
-    /** The original checks a single point at the player's feet and the tile
-     * directly above it (§=E§), not the whole body, for ground / fluid / fire. */
+    /** Sample the feet tile for grounding and every overlapping body tile
+     * for liquid detection. */
     sampleTiles(world) {
         const col = Math.floor(this.x + EPS);
         const row = Math.floor(this.y + EPS);
         return {
             feet: world.getWrapped(col, row),
-            above: world.getWrapped(col, row - 1),
+            body: [...this.bodyBlocks(world)],
         };
     }
 
@@ -333,10 +333,10 @@ export class Player {
         if (world) this.moveHorizontal(this.vx, world);
 
         if (world) {
-            const { feet, above } = this.sampleTiles(world);
-            this.inFluid = this.isLiquid(feet) || this.isLiquid(above);
-            this.inLava = feet === Blocks.LAVA || above === Blocks.LAVA;
-            this.inWater = feet === Blocks.WATER || above === Blocks.WATER;
+            const { feet, body } = this.sampleTiles(world);
+            this.inFluid = body.some((block) => this.isLiquid(block));
+            this.inLava = body.some((block) => block === Blocks.LAVA);
+            this.inWater = body.some((block) => block === Blocks.WATER);
             // §=E§: grounded when the feet tile is non-liquid, or liquid
             // while up is held (the original's buoyant jump). Body-wide
             // support keeps this stable while the player straddles an edge.
