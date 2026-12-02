@@ -53,7 +53,7 @@ export class ZapSystem {
             const img = images[frame];
             if (!img?.complete || !img.naturalWidth) continue;
 
-            const x = player.x + player.zapOrigin.x;
+            const x = player.x + player.zapOrigin.x + (player.flipped ? -0.1 : 1);
             const y = player.y + player.zapOrigin.y;
             const dx = zap.tileX + 0.5 - x;
             const dy = zap.tileY + 0.5 - y;
