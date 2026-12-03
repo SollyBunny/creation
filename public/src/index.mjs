@@ -4,6 +4,9 @@ import { renderWorld } from "./render/world.mjs";
 import { PoofSystem } from "./render/poof.mjs";
 import { ZapSystem } from "./render/zap.mjs";
 import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.mjs";
+import multi from "./multi/multi.mjs";
+
+multi.connect();
 
 globalThis.debug = {
     frameTiming
@@ -194,9 +197,8 @@ function frame() {
     const delta = tickFrame();
     window.requestAnimationFrame(frame);
 
-    player.up = keys.has("w") || keys.has(" ") || keys.has("arrowup");
-    player.down = keys.has("s") || keys.has("arrowdown");
-    player.dir = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
+    player.ud = Number(keys.has("w") || keys.has(" ") || keys.has("arrowup")) - Number(keys.has("s") || keys.has("arrowdown"));
+    player.lr = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
 
     stepAccumulator += delta;
     while (stepAccumulator >= STEP_MS) {

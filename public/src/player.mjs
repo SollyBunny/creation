@@ -3,8 +3,6 @@ import { FireSystem } from "./render/fire.mjs";
 import { renderPlayer } from "./render/player.mjs";
 import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
 
-export const GROUND_Y = 32;
-
 // Original physics from the v33 decomp, local-player class §;J§/§@$§.
 // The shipped AS is full of junk branches; `ffdec -deobfuscate max <swf> <out>`
 // then exporting scripts gives clean code. The original map works in pixels
@@ -50,20 +48,22 @@ function clamp(value, lo, hi) {
 export class Player {
     constructor(name) {
         this.name = name;
+
+        // Synced by server
         this.x = 0;
         this.y = 16;
+        this.vx = 0;
+        this.vy = 0;
+        this.lr = 0;
+        this.ud = 0;
+
         this.height = 7;
-        this.dir = 0;
-        this.up = false;
-        this.down = false;
         this.walking = false;
         this.jumping = false;
         this.flipped = false;
-        this.vx = 0;
-        this.vy = 0;
+        this.burn = 0;
         this.stepAccumulator = 0;
         this.fire = new FireSystem();
-        this.burnRemaining = 0;
         // Overwritten with the exact per-frame nail position on first render.
         this.zapOrigin = { x: 0, y: 0 };
     }
@@ -93,7 +93,7 @@ export class Player {
 
     isStandable(type) {
         return this.isBlocking(type)
-            || (collisionOf(type) === Collision.PLATFORM && !this.down);
+            || (collisionOf(type) === Collision.PLATFORM && this.ud >= 0);
     }
 
     isLiquid(type) {
@@ -214,29 +214,29 @@ export class Player {
         const onGround = landed || this.hasSupport(world);
         const canJump = onGround || inFluid;
 
-        this.vx = this.dir * WALK_SPEED;
+        this.vx = this.lr * WALK_SPEED;
         if (onGround) this.vy = 0;
-        else this.vy += this.down ? FAST_FALL : GRAVITY;
-        if (this.up && canJump) this.vy = JUMP_SPEED;
+        else this.vy += this.ud < 0 ? FAST_FALL : GRAVITY;
+        if (this.ud > 0 && canJump) this.vy = JUMP_SPEED;
         if (inFluid) {
             this.vx *= FLUID_X_DAMP;
-            this.vy *= this.down ? FLUID_DOWN_DAMP : FLUID_Y_DAMP;
+            this.vy *= this.ud < 0 ? FLUID_DOWN_DAMP : FLUID_Y_DAMP;
         }
         this.vx = clamp(this.vx, -MAX_SPEED, MAX_SPEED);
         this.vy = clamp(this.vy, -MAX_SPEED, MAX_SPEED);
 
         this.jumping = !canJump || this.yv < 0;
-        if (this.dir !== 0)
-            this.flipped = this.dir < 0;
-        this.walking = this.dir !== 0;
+        if (this.lr !== 0)
+            this.flipped = this.lr < 0;
+        this.walking = this.lr !== 0;
 
         if (inWater) {
             this.fire.clear();
-            this.burnRemaining = 0;
+            this.burn = 0;
         } else if (inLava) {
-            this.burnRemaining = BURN_MS;
+            this.burn = BURN_MS;
         } else {
-            this.burnRemaining = Math.max(0, this.burnRemaining - dt);
+            this.burn = Math.max(0, this.burn - dt);
         }
     }
 
@@ -249,7 +249,7 @@ export class Player {
             steps++;
         }
 
-        this.fire.update(dt, this.burnRemaining > 0);
+        this.fire.update(dt, this.burn > 0);
     }
 
     /** Render the player and its fire at screen (x, y) with the given height. */

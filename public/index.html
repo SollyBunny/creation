@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="A recreation of the now defunc game Creation by Jiggmin">
+    <title>Creation</title>
+    <script src="./src/index.mjs" type="module"></script>
+    <style>
+        @font-face {
+            font-family: "Bitstream Vera Sans";
+            src: url("./assets/bitstream vera sans.ttf") format("truetype");
+            font-weight: normal;
+            font-style: normal;
+        }
+        @font-face {
+            font-family: "Insignia LT Std";
+            src: url("./assets/insignia lt std.ttf") format("truetype");
+            font-weight: normal;
+            font-style: normal;
+        }
+        body {
+            padding: 0;
+            margin: 0;
+            background-color: #1b1e24;
+            font-family: "Insignia LT Std";
+            overflow: hidden;
+        }
+        * {
+            box-sizing: border-box;
+        }
+        #canvas, #world-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            touch-action: none;
+            user-select: none;
+        }
+        #palette {
+            position: fixed;
+            top: 8px;
+            right: 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        #palette button {
+            width: max(20px, 5vmin);
+            height: max(20px, 5vmin);
+            padding: 0;
+            border: 0;
+            background-color: transparent;
+            /* Top-left 20x20 px of the 200x200 texture: a 2x2 block preview. */
+            background-size: 1000% 1000%;
+            background-position: 0 0;
+            outline: 2px solid #ffffffaa;
+            border-radius: 1px;
+            cursor: pointer;
+        }
+        #palette button.selected {
+            outline: 3px solid #990066;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="world-canvas">
+        Your browser doesn't support WebGL
+    </canvas>
+    <canvas id="canvas">
+        Your browser doesn't support Canvas
+    </canvas>
+    <div id="palette" aria-label="Block palette">
+        <button type="button" data-block="1" class="selected" style="background-image: url('assets/materials/plasma.jpg')"></button>
+        <button type="button" data-block="2" style="background-image: url('assets/materials/dirt.jpg')"></button>
+        <button type="button" data-block="3" style="background-image: url('assets/materials/steel.jpg')"></button>
+        <button type="button" data-block="4" style="background-image: url('assets/materials/water.png')"></button>
+        <button type="button" data-block="5" style="background-image: url('assets/materials/lava.jpg')"></button>
+        <button type="button" data-block="8" style="background-image: url('assets/materials/electricity.jpg')"></button>
+    </div>
+</body>
+</html>
