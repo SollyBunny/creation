@@ -1,15 +1,18 @@
 import { frameTiming, tickFrame } from "./frame-timing.mjs";
-import { Player } from "./player.mjs";
 import { renderWorld } from "./render/world.mjs";
 import { PoofSystem } from "./render/poof.mjs";
 import { ZapSystem } from "./render/zap.mjs";
 import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.mjs";
 import multi from "./multi/multi.mjs";
+import { wrap, wrappedDelta } from "./math.mjs";
+import { PLAYER_STEP_MS } from "./multi/constants.mjs";
 
 multi.connect();
+const player = multi.me;
 
 globalThis.debug = {
-    frameTiming
+    frameTiming,
+    multi
 };
 
 /** @type {HTMLCanvasElement} */
@@ -60,7 +63,6 @@ function resize() {
     worldCan.height = can.height;
 }
 
-const player = new Player("Aura");
 const poofs = new PoofSystem();
 const zaps = new ZapSystem();
 
@@ -83,24 +85,12 @@ for (const button of paletteButtons) {
     button.addEventListener("click", () => selectButton(button));
 }
 
-// Number keys select palette slots: 1 plasma, 2 dirt, 3 steel, 4 water,
-// 5 lava, 6 electricity.
 window.addEventListener("keydown", event => {
     const slot = Number(event.key) - 1;
     if (Number.isInteger(slot) && slot >= 0 && slot < paletteButtons.length) {
         selectButton(paletteButtons[slot]);
     }
 });
-
-function wrap(value, size) {
-    return ((value % size) + size) % size;
-}
-
-/** Shortest signed distance across a looping world axis. */
-function wrappedDelta(delta, size) {
-    const half = Math.floor(size / 2);
-    return wrap(delta + half, size) - half;
-}
 
 function putCell(x, y, block) {
     x = wrap(x, world.width);
@@ -197,9 +187,6 @@ function frame() {
     const delta = tickFrame();
     window.requestAnimationFrame(frame);
 
-    player.ud = Number(keys.has("w") || keys.has(" ") || keys.has("arrowup")) - Number(keys.has("s") || keys.has("arrowdown"));
-    player.lr = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
-
     stepAccumulator += delta;
     while (stepAccumulator >= STEP_MS) {
         const deltaStepStart = performance.now();
@@ -210,9 +197,21 @@ function frame() {
 
     const deltaUpdateStart = performance.now();
 
+    player.ud = Number(keys.has("w") || keys.has(" ") || keys.has("arrowup")) - Number(keys.has("s") || keys.has("arrowdown"));
+    player.lr = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
+    for (const p of Object.values(multi.players))
+        p.update(delta);
+    multi.psa += delta;
+    const steps = Math.floor(multi.psa / PLAYER_STEP_MS);
+    multi.psa -= steps * PLAYER_STEP_MS;
+    for (let i = 0; i < steps; ++i) {
+        for (const p of Object.values(multi.players))
+            p.step(PLAYER_STEP_MS, world);
+    }
+    multi.update();
+
     poofs.update(delta);
     zaps.update(delta);
-    player.update(delta, world);
     camera.x = snapCamera(player.x);
     camera.y = snapCamera(player.y - player.height / 2);
 
@@ -233,8 +232,10 @@ function frame() {
 
     ctx.clearRect(0, 0, can.width, can.height);
 
-    const feet = toScreen(player.x, player.y);
-    player.render(ctx, feet.x, feet.y);
+    for (const p of Object.values(multi.players)) {
+        const feet = toScreen(p.x, p.y);
+        p.render(ctx, feet.x, feet.y);
+    }
     poofs.draw(ctx, toScreen);
     zaps.draw(ctx, player, toScreen);
 

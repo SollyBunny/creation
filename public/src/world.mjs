@@ -1,3 +1,5 @@
+import { wrap } from "./math.mjs";
+
 export const BLOCK_SIZE = 10;
 
 export const Blocks = {
@@ -134,11 +136,11 @@ export class World {
     }
 
     wrapX(x) {
-        return ((x % this.width) + this.width) % this.width;
+        return wrap(x, this.width);
     }
 
     wrapY(y) {
-        return ((y % this.height) + this.height) % this.height;
+        return wrap(y, this.height);
     }
 
     /** Raw packed tile byte, without wrapping. */

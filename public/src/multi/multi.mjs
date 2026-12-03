@@ -1,6 +1,14 @@
+import { Player } from "../player.mjs";
+import { TYPES } from "./constants.mjs";
+
 const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
 
-const multi = {};
+const multi = {
+    id: 0,
+    psa: 0,
+    me: new Player(),
+    players: {}
+};
 export default multi;
 
 multi.connect = () => {
@@ -13,11 +21,23 @@ multi.connect = () => {
     multi.ws.onclose = onclose;
 }
 
-function send(type, data) {
-    if (!multi.ws || multi.ws.state !== WebSocket.OPEN)
+multi.update = () => {
+    if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN)
         return false;
-    multi.ws.send(JSON.stringify(type, data));
-    return true;
+    send(TYPES.UPDATE, {
+        x: multi.me.x,
+        y: multi.me.y,
+        xv: multi.me.xv,
+        yv: multi.me.yv,
+        lr: multi.me.lr,
+        ud: multi.me.ud,
+    });
+};
+
+function send(type, data) {
+    if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN)
+        return false;
+    multi.ws.send(JSON.stringify([type, data]));
 }
 
 function onopen() {
@@ -34,6 +54,14 @@ function onclose({ error, code, reason, wasClean }) {
     window.setTimeout(multi.connect, 5000);
 }
 
+function applyUpdate(players) {
+    for (const [id, playerData] of Object.entries(players)) {
+        multi.players[id] ??= id == multi.id ? multi.me : new Player();
+        for (const [key, value] of Object.entries(playerData))
+            multi.players[id][key] = value;
+    }
+}
+
 function onmessage(event) {
     let type, data;
     try {
@@ -42,5 +70,13 @@ function onmessage(event) {
         console.error(e);
         return;
     }
-    console.log(type, data);
+    if (type === TYPES.INIT) {
+        multi.id = data.id;
+        multi.psa = data.psa;
+        multi.players = {};
+        applyUpdate(data.players);
+    } else if (type === TYPES.UPDATE) {
+        multi.psa = data.psa;
+        applyUpdate(data.players);
+    }
 }

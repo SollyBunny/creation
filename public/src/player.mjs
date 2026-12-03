@@ -1,4 +1,5 @@
 // Player state, physics and input. All coordinates are in blocks.
+import { clamp, wrap } from "./math.mjs";
 import { FireSystem } from "./render/fire.mjs";
 import { renderPlayer } from "./render/player.mjs";
 import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
@@ -9,7 +10,7 @@ import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
 // with 10 px tiles (§^E§/§ >§, §8@§), so these per-step values are divided
 // by 10 to get block units:
 //
-//   §>9§ = 5          ms per step (200 Hz)        -> PHYSICS_STEP_MS
+//   §>9§ = 5          ms per step (200 Hz)        -> PLAYER_STEP_MS
 //   §53§ = 1          px/step walk                -> 20 blocks/s
 //   jump §+G§ = -1    px/step                     -> -20 blocks/s, 5-block apex
 //   §@I§ = 0.01       px/step² gravity            -> 40 blocks/s²
@@ -20,7 +21,6 @@ import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
 // vx straight from the keys on every step, and skips gravity while grounded.
 // Two features from the previous build are kept on top of that model, per
 // request: holding down doubles gravity (fast fall) and drops through metal.
-export const PHYSICS_STEP_MS = 5;
 const WALK_SPEED = 0.1;
 const JUMP_SPEED = -0.1;
 const GRAVITY = 0.001;
@@ -29,7 +29,6 @@ const MAX_SPEED = 0.49;
 const FLUID_X_DAMP = 0.6;
 const FLUID_Y_DAMP = 0.95;
 const FLUID_DOWN_DAMP = 0.995;
-const MAX_STEPS_PER_FRAME = 64;
 
 const BURN_MS = 5000; // how long the player stays on fire after touching lava
 const BODY_WIDTH = 3;
@@ -37,19 +36,10 @@ const MAX_STEP = 0.25; // sweep in small steps so walls can't be tunnelled throu
 const LIFT_RATE = 30; // blocks per second when rising out of a solid block
 const EPS = 1e-6;
 
-function wrap(value, size) {
-    return ((value % size) + size) % size;
-}
-
-function clamp(value, lo, hi) {
-    return value < lo ? lo : value > hi ? hi : value;
-}
-
 export class Player {
-    constructor(name) {
-        this.name = name;
-
+    constructor(data) {
         // Synced by server
+        this.name = "?";
         this.x = 0;
         this.y = 16;
         this.vx = 0;
@@ -62,7 +52,6 @@ export class Player {
         this.jumping = false;
         this.flipped = false;
         this.burn = 0;
-        this.stepAccumulator = 0;
         this.fire = new FireSystem();
         // Overwritten with the exact per-frame nail position on first render.
         this.zapOrigin = { x: 0, y: 0 };
@@ -240,15 +229,7 @@ export class Player {
         }
     }
 
-    update(dt, world) {
-        this.stepAccumulator += dt;
-        let steps = 0;
-        while (this.stepAccumulator >= PHYSICS_STEP_MS && steps < MAX_STEPS_PER_FRAME) {
-            this.stepAccumulator -= PHYSICS_STEP_MS;
-            this.step(PHYSICS_STEP_MS, world);
-            steps++;
-        }
-
+    update(dt) {
         this.fire.update(dt, this.burn > 0);
     }
 
