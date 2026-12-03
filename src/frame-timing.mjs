@@ -1,11 +1,11 @@
 /**
- * @type {{ delta: number, deltaRender, deltaRenderGl, deltaUpdate, deltaStep, windowLastReset: number, windowFrames: number, windowMaxDelta: number, fpsAvg: number, fpsMin: number }}
+ * @type {{ dt: number, deltaRender, deltaRenderGl, deltaUpdate, deltaStep, windowLastReset: number, windowFrames: number, windowMaxDelta: number, fpsAvg: number, fpsMin: number }}
  */
 export const frameTiming = {};
 
 export function tickFrame() {
     const now = performance.now();
-    frameTiming.delta = frameTiming.timeNow === undefined ? 0 : now - frameTiming.timeNow;
+    frameTiming.dt = frameTiming.timeNow === undefined ? 0 : now - frameTiming.timeNow;
     frameTiming.timeNow = now;
 
     if (frameTiming.windowLastReset === undefined) {
@@ -21,9 +21,9 @@ export function tickFrame() {
         frameTiming.windowFrames = 0;
         frameTiming.windowLastReset = now;
     }
-    frameTiming.windowMaxDelta = Math.max(frameTiming.delta, frameTiming.windowMaxDelta || 0);
+    frameTiming.windowMaxDelta = Math.max(frameTiming.dt, frameTiming.windowMaxDelta || 0);
     frameTiming.windowFrames = (frameTiming.windowFrames || 0) + 1;
 
-    frameTiming.delta = Math.min(frameTiming.delta, 1000 / 5);
-    return frameTiming.delta;
+    frameTiming.dt = Math.min(frameTiming.dt, 1000 / 5);
+    return frameTiming.dt;
 }

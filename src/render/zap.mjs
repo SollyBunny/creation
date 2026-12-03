@@ -33,8 +33,8 @@ export class ZapSystem {
         this.zaps = [];
     }
 
-    spawn(tileX, tileY) {
-        this.zaps.push({ tileX, tileY, age: 0 });
+    spawn(x, y) {
+        this.zaps.push({ x, y, age: 0 });
         if (this.zaps.length > MAX_ZAPS) this.zaps.shift();
     }
 
@@ -52,16 +52,20 @@ export class ZapSystem {
             const frame = Math.min(Math.floor(zap.age / ZAP_FRAME_MS), ZAP_FRAME_COUNT - 1);
             const img = images[frame];
             if (!img?.complete || !img.naturalWidth) continue;
-
-            const x = player.x + player.zapOrigin.x + (player.flipped ? -0.1 : 1);
-            const y = player.y + player.zapOrigin.y;
-            const dx = zap.tileX + 0.5 - x;
-            const dy = zap.tileY + 0.5 - y;
+            const origin = toScreen(
+                player.x + player.zapOrigin.x,
+                player.y + player.zapOrigin.y
+            );
+            const dest = toScreen(
+                zap.x + 0.5,
+                zap.y + 0.5
+            );
+            const dx = dest.x - origin.x;
+            const dy = dest.y - origin.y;
             const distance = Math.hypot(dx, dy);
-            if (distance < 1e-3) continue;
-            const origin = toScreen(x, y);
+            if (distance < BLOCK_SIZE) continue;
             const angle = Math.atan2(dy, dx);
-            const width = distance * BLOCK_SIZE;
+            const width = distance;
 
             ctx.save();
             ctx.translate(origin.x, origin.y);

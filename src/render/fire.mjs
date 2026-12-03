@@ -34,7 +34,6 @@ export class FireSystem {
         });
     }
 
-    /** Emit flames while the player is burning (after touching lava). */
     update(delta, burning) {
         if (burning) {
             this.acc += delta;
@@ -55,13 +54,12 @@ export class FireSystem {
         }
     }
 
-    /** Extinguish immediately, e.g. when the player enters water. */
     clear() {
-        this.particles.length = 0;
         this.acc = 0;
     }
 
-    draw(ctx, x, y, scale = 1) {
+    draw(ctx, x, y, height) {
+        const scale = height / FLAME_H * 1.8;
         for (const p of this.particles) {
             const f = FIRE_FRAMES[p.frame];
             if (!f) continue;

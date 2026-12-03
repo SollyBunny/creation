@@ -45,8 +45,8 @@ function snapCamera(value) {
 /** World-block position to screen pixels. */
 function toScreen(x, y) {
     return {
-        x: can.width / 2 + (x - camera.x) * BLOCK_SIZE,
-        y: can.height / 2 + (y - camera.y) * BLOCK_SIZE,
+        x: can.width / 2 + wrappedDelta(x - camera.x, world.width) * BLOCK_SIZE,
+        y: can.height / 2 + wrappedDelta(y - camera.y, world.width) * BLOCK_SIZE,
     };
 }
 
@@ -82,7 +82,7 @@ for (const button of paletteButtons) {
 
 // Number keys select palette slots: 1 plasma, 2 dirt, 3 steel, 4 water,
 // 5 lava, 6 electricity.
-window.addEventListener("keydown", (event) => {
+window.addEventListener("keydown", event => {
     const slot = Number(event.key) - 1;
     if (Number.isInteger(slot) && slot >= 0 && slot < paletteButtons.length) {
         selectButton(paletteButtons[slot]);
@@ -93,29 +93,26 @@ function wrap(value, size) {
     return ((value % size) + size) % size;
 }
 
-/** Put one block in a wrapped cell, unless it already holds that material.
- * Holding the button re-paints every frame, so avoid queueing a vacated cell
- * for a cell that didn't actually change. */
+/** Shortest signed distance across a looping world axis. */
+function wrappedDelta(delta, size) {
+    const half = Math.floor(size / 2);
+    return wrap(delta + half, size) - half;
+}
+
 function putCell(x, y, block) {
-    const wx = wrap(x, world.width);
-    const wy = wrap(y, world.height);
-    if (world.get(wx, wy) === block) return;
-    world.place(wx, wy, block);
-    // §^E§/§4,§.as §1§/§2§ spawn a TilePoofGraphic + ZapAnimGraphic for every
-    // tile update that changes a cell, including erasing to air (final.§&3§ =
-    // 0). Changes made by the local tile simulation are local-only in Flash
-    // and spawn neither effect.
-    poofs.spawn(player.x, player.y, wx, wy, world.width, world.height);
+    x = wrap(x, world.width);
+    y = wrap(y, world.height);
+    if (world.get(x, y) === block) return;
+    world.place(x, y, block);
+    poofs.spawn(x, y);
     zaps.spawn(x, y);
 }
 
 /** Bresenham between two wrapped cells. The delta takes the short way around
  * the looping world, and every visited cell is wrapped before placement. */
 function paintLine(x0, y0, dx, dy, block) {
-    const halfW = Math.floor(world.width / 2);
-    const halfH = Math.floor(world.height / 2);
-    dx = wrap(dx + halfW, world.width) - halfW;
-    dy = wrap(dy + halfH, world.height) - halfH;
+    dx = wrappedDelta(dx, world.width);
+    dy = wrappedDelta(dy, world.height);
 
     const sx = Math.sign(dx), sy = Math.sign(dy);
     const adx = Math.abs(dx), ady = Math.abs(dy);
@@ -132,7 +129,7 @@ function paintLine(x0, y0, dx, dy, block) {
 }
 
 let painting = false;
-let cursor = null;       // last known pointer position in canvas pixels
+let cursor = null;        // last known pointer position in canvas pixels
 let lastPaintCell = null; // last painted block, in wrapped world coordinates
 let paintBlock = Blocks.PLASMA;
 
@@ -162,14 +159,14 @@ function paintAt(event) {
     paintAtScreen(cursor.x, cursor.y);
 }
 
-can.addEventListener("pointerdown", (event) => {
+can.addEventListener("pointerdown", event => {
     event.preventDefault();
     painting = true;
     lastPaintCell = null;
     can.setPointerCapture(event.pointerId);
     paintAt(event);
 });
-can.addEventListener("pointermove", (event) => {
+can.addEventListener("pointermove", event => {
     if (painting) paintAt(event);
 });
 function stopPainting(event) {
@@ -184,11 +181,22 @@ function stopPainting(event) {
 can.addEventListener("pointerup", stopPainting);
 can.addEventListener("pointercancel", stopPainting);
 window.addEventListener("pointerup", stopPainting);
-can.addEventListener("contextmenu", (event) => event.preventDefault());
+can.addEventListener("contextmenu", event => event.preventDefault());
+
+const keys = new Set();
+window.addEventListener("keydown", event => {
+    keys.add(event.key.toLowerCase());
+});
+window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
+window.addEventListener("blur", () => keys.clear());
 
 function frame() {
     const delta = tickFrame();
     window.requestAnimationFrame(frame);
+
+    player.up = keys.has("w") || keys.has(" ") || keys.has("arrowup");
+    player.down = keys.has("s") || keys.has("arrowdown");
+    player.dir = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
 
     stepAccumulator += delta;
     while (stepAccumulator >= STEP_MS) {
@@ -228,7 +236,7 @@ function frame() {
     poofs.draw(ctx, toScreen);
     zaps.draw(ctx, player, toScreen);
 
-    const fps = (value) => isFinite(value) ? value.toFixed(1) : "--";
+    const fps = (value) => isFinite(value) ? value.toFixed(2) : "--";
 
     ctx.fillStyle = "black";
     ctx.font = '12px "Bitstream Vera Sans", sans-serif';

@@ -1,6 +1,7 @@
 import { PlankAnimator } from "./plank-render.mjs";
 import { ZAP_ORIGINS } from "./zap-origin-data.mjs";
 import { frameTiming } from "../frame-timing.mjs";
+import { BLOCK_SIZE } from "../world.mjs";
 
 // Foot-to-head height of the plank artwork in its own SWF pixels.
 export const ART_HEIGHT = 142.5;
@@ -30,7 +31,7 @@ function advance(player) {
         ? (clip.transition.stage === "settle" ? "stand" : clip.transition.state)
         : clip.state;
     if (next !== current) clip.setState(next);
-    clip.update(frameTiming.delta ?? 0);
+    clip.update(frameTiming.dt ?? 0);
     return clip;
 }
 
@@ -46,8 +47,8 @@ export function renderPlayer(ctx, player, x, y, height) {
     const visible = clip.visible;
     const nail = ZAP_ORIGINS[visible.state]?.[visible.frame] ?? ZAP_ORIGINS.stand[0];
     player.zapOrigin = {
-        x: (player.flipped ? -1 : 1) * nail[0] * scale,
-        y: nail[1] * scale,
+        x: (player.flipped ? 1 : -1) * nail[0] * scale / BLOCK_SIZE,
+        y: nail[1] * scale / BLOCK_SIZE,
     };
 
     ctx.save();
