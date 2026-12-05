@@ -26,7 +26,30 @@ body {
 
 * {
 	box-sizing: border-box;
-	font-family: "Insignia LT Std";
+	font-family: "Bitstream Vera Sans";
+}
+
+::-webkit-scrollbar {
+	width: 8px;
+	height: 8px;
+}
+
+::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+	background: #fff;
+	border-radius: 999px;
+	border: 2px solid white;
+	background-clip: padding-box;
+}
+
+/* Firefox */
+* {
+	scroll-behavior: smooth;
+	scrollbar-width: auto;
+	scrollbar-color: #fff transparent;
 }
 
 #canvas,
@@ -64,7 +87,7 @@ body {
 }
 
 #palette button:focus-visible {
-    outline: auto;
+	outline: auto;
 }
 
 #palette button.selected:not(:focus-visible) {
@@ -77,13 +100,14 @@ body {
 	bottom: var(--spacing);
 	background-color: #222222aa;
 	border-radius: var(--spacing);
-	min-height: 20em;
+	height: 20em;
 	display: flex;
 	flex-direction: column;
 }
 
 #chat-messages {
-	padding: calc(var(--spacing) / 1.5);
+	margin: calc(var(--spacing) * 0.75);
+	overflow-y: scroll;
 }
 
 #chat-form {

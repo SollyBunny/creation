@@ -36,11 +36,13 @@ function sendUpdates() {
 	}
 }
 
+let nextHue = Math.floor(Math.random() * 360);
+
 class ServerPlayer implements ServerPlayerData {
 	ws: WebSocket;
 	id: number;
 	name: string = "?";
-	hue: number = Math.floor(Math.random() * 360);
+	hue: number = nextHue;
 	x = 0;
 	y = 16;
 	xv = 0;
@@ -86,7 +88,8 @@ class ServerPlayer implements ServerPlayerData {
 		for (let i = 1; i < 100; ++i) {
 			this.name = `Plank #${i}`;
 			if (!players.values().find((p) => p.name === this.name)) break;
-		}
+        }
+        nextHue = (nextHue + 10 + Math.random() * 200) % 360;
 
 		this.ws = ws;
 		this.id = id;

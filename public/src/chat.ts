@@ -1,4 +1,5 @@
-import { MAX_CHAT_LENGTH, PLAYER_DEFAULT_COLOR } from "./multi/constants";
+import { logColored, LogColorPart, renderColored } from "./log-color";
+import { MAX_CHAT_LENGTH } from "./multi/constants";
 import multi from "./multi/multi";
 import { type Vec2 } from "./types";
 
@@ -8,18 +9,29 @@ const input = document.getElementById("chat-input") as HTMLInputElement;
 const button = document.getElementById("chat-send") as HTMLButtonElement;
 const msgs = document.getElementById("chat-messages") as HTMLDivElement;
 
-export function addMsg(author: string, hue: number | undefined, msg: string) {
-	if (msgs.children.length > 100) msgs.firstElementChild?.remove();
-	const eLine = document.createElement("div");
-	msgs.appendChild(eLine);
-	const eAuthor = document.createElement("span");
-	eLine.appendChild(eAuthor);
-	eAuthor.textContent = `${author}: `;
-	eAuthor.style.color = hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${hue}, 75%, 50%)`;
-	const eMsg = document.createElement("span");
-	eLine.appendChild(eMsg);
-	eMsg.textContent = msg;
+function addElement(e: Node) {
+    if (msgs.children.length > 100) msgs.firstElementChild?.remove();
+    msgs.appendChild(e);
+    if (msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < msgs.clientHeight / 2)
+        msgs.scrollTo({
+            top: msgs.scrollHeight,
+            behavior: "smooth"
+        });
 }
+
+export function addChatMessage(author: string, color: string, msg: string) {
+    const parts = [{ color, text: `${author}: ` }, msg];
+    logColored(...parts);
+    addElement(renderColored(...parts));
+}
+
+export function addSystemMessage(...parts: LogColorPart[]) {
+    parts = [{ color: "yellow" }, ...parts];
+    logColored(...parts);
+    addElement(renderColored(...parts));
+}
+
+addSystemMessage("Welcome to Creation!");
 
 function eventInside(event: UIEvent, element: Node) {
 	return event.target instanceof Node && element.contains(event.target);
@@ -33,7 +45,8 @@ function setFocus(event: Event, focus: boolean | undefined) {
 		input.setSelectionRange(input.value.length, input.value.length);
 	} else if (focus === false) {
 		input.blur();
-		button.blur();
+        button.blur();
+        msgs.blur();
 	}
 }
 

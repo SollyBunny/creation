@@ -64,6 +64,10 @@ export class Player {
     speech: string | undefined = undefined;
     speechDuration: number = 0;
 
+    get chatColor() {
+        return this.hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${this.hue}, 75%, 50%)`;
+    }
+
 	get columns() {
 		const from = Math.floor(this.x - BODY_WIDTH / 2 + EPS);
 		const to = Math.floor(this.x + BODY_WIDTH / 2 - EPS);

@@ -1,6 +1,6 @@
-import { addMsg } from "../chat.ts";
+import { addChatMessage, addSystemMessage } from "../chat.ts";
 import { Player } from "../player.ts";
-import { TYPES } from "./constants.ts";
+import { PLAYER_DEFAULT_COLOR, TYPES } from "./constants.ts";
 import { type ServerPlayerData, type ServerUpdateData } from "./types.ts";
 
 const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
@@ -13,18 +13,19 @@ function send(type: number, data: Record<string, unknown>) {
 }
 
 function onopen() {
-	console.log("Connected");
+    console.log("Connected");
 }
 
 function onclose(event: { error: Event } | CloseEvent) {
 	if ("error" in event) {
-		console.error(event.error);
+		console.error("WS Disconnected: ", event.error);
 	} else {
-		console.log(event.code, event.reason, event.wasClean);
+		console.error("WS Disconnected: ", ...[event.code, event.reason, event.wasClean && "(unclean)"].filter(i => i));
 	}
 	multi.players.clear();
-	multi.players.set(multi.id, multi.me);
-	console.log("Disconnected, reconnecting in 5s");
+    multi.players.set(multi.id, multi.me);
+    addSystemMessage("Disconnected, see dev console");
+    addSystemMessage("Reconnecting in 5 seconds");
 	window.setTimeout(multi.connect, 5000);
 }
 
@@ -41,15 +42,19 @@ function onmessage(event: MessageEvent<any>) {
 	let type, data;
 	try {
 		[type, data] = JSON.parse(event.data);
-	} catch (e) {
-		console.error(e);
+    } catch (e) {
+        console.error(e);
+        addSystemMessage("Failed to parse sever message, see dev console");
 		return;
 	}
-	console.log(data);
 	if (type === TYPES.INIT) {
 		multi.id = data.id;
 		multi.players.clear();
-		applyUpdate(data.updates);
+        applyUpdate(data.updates);
+        if (multi.players.size <= 1)
+            addSystemMessage(`You are the only one online`);
+        else
+            addSystemMessage(`There are ${multi.players.size} people online`);
 	} else if (type === TYPES.UPDATE) {
 		applyUpdate(data.updates);
 	} else if (type === TYPES.JOIN) {
@@ -57,13 +62,17 @@ function onmessage(event: MessageEvent<any>) {
 			data.id === multi.id ? multi.me : new Player(),
 		);
 		player.name = data.name;
-		player.hue = data.hue;
-	} else if (type === TYPES.LEAVE) {
-		multi.players.delete(data.id);
+        player.hue = data.hue;
+		addSystemMessage("Welcome, ", { color: player.chatColor, text: player.name }, "!");
+    } else if (type === TYPES.LEAVE) {
+        const player = multi.players.get(data.id);
+        if (!player) return;
+        addSystemMessage("Bye bye, ", { color: player.chatColor, text: player.name }, "...");
+        multi.players.delete(data.id);
 	} else if (type === TYPES.CHAT) {
-        const player = multi.players.get(data.id) ?? { hue: undefined, name: `<${data.id}>`, speak: () => { } };
+        const player = multi.players.get(data.id) ?? { chatColor: PLAYER_DEFAULT_COLOR, name: `<${data.id}>`, speak: () => { } };
 		player.speak(data.msg);
-		addMsg(player.name, player.hue, data.msg);
+		addChatMessage(player.name, player.chatColor, data.msg);
 	}
 }
 
@@ -99,7 +108,7 @@ const multi = {
 	},
     chat: (msg: string) => {
         multi.me.speak(msg);
-		addMsg(multi.me.name, multi.me.hue, msg);
+		addChatMessage(multi.me.name, multi.me.chatColor, msg);
 		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return;
 		send(TYPES.CHAT, { msg });
 	},
