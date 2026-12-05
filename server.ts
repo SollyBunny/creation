@@ -35,7 +35,7 @@ function sendUpdates() {
 class ServerPlayer implements ServerPlayerData {
     ws: WebSocket;
     id: number;
-    name = performance.now().toString();
+    name: string;
     x = 0;
     y = 16;
     xv = 0;
@@ -78,6 +78,11 @@ class ServerPlayer implements ServerPlayerData {
     }
 
     constructor(ws: WebSocket, id: number) {
+        for (let i = 1; i < 100; ++i) {
+            this.name = `Plank #${i}`;
+            if (!players.values().find(p => p.name === this.name)) break;
+        }
+
         this.ws = ws;
         this.id = id;
         this.join();
