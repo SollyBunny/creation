@@ -64,11 +64,11 @@ void main() {
     vec2 blockF = u_camera + fromCentre / u_blockSize;
     vec2 texel = floor(blockF * ${TILE_PX}.0);
 
-    ivec2 skySize = textureSize(u_sky, 0);
-    ivec2 skyGridSize = skySize / ${TILE_PX};
-    vec2 skyParallax = vec2(skyGridSize) * 3.0 / vec2(u_worldSize);
+    vec2 skySize = vec2(textureSize(u_sky, 0));
+    vec2 skyGridSize = skySize / ${TILE_PX}.0;
+    vec2 skyParallax = skyGridSize * 3.0 / vec2(u_worldSize);
     vec2 skyWorld = u_camera * skyParallax + fromCentre / (u_blockSize * 0.5);
-    vec3 color = texture(u_sky, skyWorld * ${TILE_PX}.0 / vec2(skySize)).rgb;
+    vec3 color = texture(u_sky, skyWorld * ${TILE_PX}.0 / skySize).rgb;
 
     ivec2 block = imod(ivec2(floor(blockF)), u_worldSize);
     int id = int(texelFetch(u_world, block, 0).r * 255.0 + 0.5) & 0x0f;
