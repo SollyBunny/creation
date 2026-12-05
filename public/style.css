@@ -50,20 +50,24 @@ body {
 }
 
 #palette button {
-	width: max(20px, 5vmin);
-	height: max(20px, 5vmin);
+	width: max(20px, 4vmin);
+	height: max(20px, 4vmin);
 	padding: 0;
 	border: 0;
 	background-color: transparent;
 	/* Top-left 20x20 px of the 200x200 texture: a 2x2 block preview. */
 	background-size: 1000% 1000%;
 	background-position: 0 0;
-	outline: 2px solid #ffffffaa;
-	border-radius: 1px;
+	outline: 2px solid #ffffff;
+	border-radius: var(--spacing);
 	cursor: pointer;
 }
 
-#palette button.selected {
+#palette button:focus-visible {
+    outline: auto;
+}
+
+#palette button.selected:not(:focus-visible) {
 	outline: 3px solid #990066;
 }
 
@@ -87,6 +91,7 @@ body {
 	background-color: #dddddd;
 	color: black;
 	border-radius: 0 0 var(--spacing) var(--spacing);
+	align-items: center;
 }
 
 #chat-input {
