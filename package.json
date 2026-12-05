@@ -1,30 +1,30 @@
 {
-    "type": "module",
-    "scripts": {
-        "dev": "npx nodemon -w src/server -x tsx ./server.ts",
-        "start": "cross-env NODE_ENV=production tsx ./server.ts",
-        "build": "vite build",
-        "run": "npm run build && npm start",
-        "format": "prettier --write \"**/*.{js,jsx,ts,tsx,json,yml,sql}\"",
-        "format-check": "prettier --check \"**/*.{js,jsx,ts,tsx,json,yml,sql}\"",
-        "lint": "eslint . --fix",
-        "lint-check": "eslint ."
-    },
-    "dependencies": {
-        "vite": "^8.4.1",
-        "ws": "^8.23.1"
-    },
-    "devDependencies": {
-        "@types/ws": "^8.18.2",
-        "cross-env": "^10.1.0",
-        "eslint": "^10.16.0",
-        "prettier": "^3.10.2",
-        "prettier-plugin-organize-imports": "^4.3.0",
-        "tsx": "^4.23.15",
-        "typescript": "^6.0.3",
-        "typescript-eslint": "^8.74.0"
-    },
-    "allowScripts": {
-        "esbuild@0.28.2": true
-    }
+	"type": "module",
+	"scripts": {
+		"dev": "npx nodemon -w src/server -x tsx ./server.ts",
+		"start": "cross-env NODE_ENV=production tsx ./server.ts",
+		"build": "vite build",
+		"run": "npm run build && npm start",
+		"format": "prettier --write \"**/*.{html,css,js,jsx,ts,tsx,json,yml,sql}\"",
+		"format-check": "prettier --check \"**/*.{html,css,js,jsx,ts,tsx,json,yml,sql}\"",
+		"lint": "eslint . --fix",
+		"lint-check": "eslint ."
+	},
+	"dependencies": {
+		"vite": "^8.4.1",
+		"ws": "^8.23.1"
+	},
+	"devDependencies": {
+		"@types/ws": "^8.18.2",
+		"cross-env": "^10.1.0",
+		"eslint": "^10.16.0",
+		"prettier": "^3.10.2",
+		"prettier-plugin-organize-imports": "^4.3.0",
+		"tsx": "^4.23.15",
+		"typescript": "^6.0.3",
+		"typescript-eslint": "^8.74.0"
+	},
+	"allowScripts": {
+		"esbuild@0.28.2": true
+	}
 }

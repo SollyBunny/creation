@@ -37,227 +37,224 @@ const LIFT_RATE = 30; // blocks per second when rising out of a solid block
 const EPS = 1e-6;
 
 export class Player {
-    // Synced by server
-    name = "?";
-    hue: number | undefined = undefined;
-    x = 0;
-    y = 16;
-    xv = 0;
-    yv = 0;
-    lr = 0;
-    ud = 0;
-    psa = 0;
+	// Synced by server
+	name = "?";
+	hue: number | undefined = undefined;
+	x = 0;
+	y = 16;
+	xv = 0;
+	yv = 0;
+	lr = 0;
+	ud = 0;
+	psa = 0;
 
-    height = 7;
-    walking = false;
-    jumping = false;
-    flipped = false;
-    burn = 0;
-    fire = new FireSystem();
-    // Overwritten with the exact per-frame nail position on first render.
-    zapOrigin = { x: 0, y: 0 };
+	height = 7;
+	walking = false;
+	jumping = false;
+	flipped = false;
+	burn = 0;
+	fire = new FireSystem();
+	// Overwritten with the exact per-frame nail position on first render.
+	zapOrigin = { x: 0, y: 0 };
 
-    get color() {
-        return this.hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${this.hue}, 100%, 30%)`;
-    }
+	get color() {
+		return this.hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${this.hue}, 100%, 30%)`;
+	}
 
-    get columns() {
-        const from = Math.floor(this.x - BODY_WIDTH / 2 + EPS);
-        const to = Math.floor(this.x + BODY_WIDTH / 2 - EPS);
-        return [from, to];
-    }
+	get columns() {
+		const from = Math.floor(this.x - BODY_WIDTH / 2 + EPS);
+		const to = Math.floor(this.x + BODY_WIDTH / 2 - EPS);
+		return [from, to];
+	}
 
-    /** Every block the player's body currently overlaps. */
-    *bodyBlocks(world: World, x = this.x, y = this.y) {
-        const from = Math.floor(x - BODY_WIDTH / 2 + EPS);
-        const to = Math.floor(x + BODY_WIDTH / 2 - EPS);
-        const top = Math.floor(y - this.height + EPS);
-        const bottom = Math.floor(y - EPS);
-        for (let row = top; row <= bottom; row++) {
-            for (let col = from; col <= to; col++) {
-                yield world.getWrapped(col, row);
-            }
-        }
-    }
+	/** Every block the player's body currently overlaps. */
+	*bodyBlocks(world: World, x = this.x, y = this.y) {
+		const from = Math.floor(x - BODY_WIDTH / 2 + EPS);
+		const to = Math.floor(x + BODY_WIDTH / 2 - EPS);
+		const top = Math.floor(y - this.height + EPS);
+		const bottom = Math.floor(y - EPS);
+		for (let row = top; row <= bottom; row++) {
+			for (let col = from; col <= to; col++) {
+				yield world.getWrapped(col, row);
+			}
+		}
+	}
 
-    isBlocking(type: number) {
-        return collisionOf(type) === Collision.SOLID;
-    }
+	isBlocking(type: number) {
+		return collisionOf(type) === Collision.SOLID;
+	}
 
-    isStandable(type: number) {
-        return this.isBlocking(type)
-            || (collisionOf(type) === Collision.PLATFORM && this.ud >= 0);
-    }
+	isStandable(type: number) {
+		return this.isBlocking(type) || (collisionOf(type) === Collision.PLATFORM && this.ud >= 0);
+	}
 
-    isLiquid(type: number) {
-        return type === Blocks.WATER || type === Blocks.LAVA;
-    }
+	isLiquid(type: number) {
+		return type === Blocks.WATER || type === Blocks.LAVA;
+	}
 
-    collidesSolid(world: World, x: number, y: number) {
-        for (const block of this.bodyBlocks(world, x, y)) {
-            if (this.isBlocking(block)) return true;
-        }
-        return false;
-    }
+	collidesSolid(world: World, x: number, y: number) {
+		for (const block of this.bodyBlocks(world, x, y)) {
+			if (this.isBlocking(block)) return true;
+		}
+		return false;
+	}
 
-    /** First row whose top surface the feet cross while falling, if any. */
-    landingRow(world: World, fromY: number, toY: number) {
-        // Only surfaces at or below the feet count; otherwise we'd snap upward.
-        const first = Math.ceil(fromY - EPS);
-        const last = Math.floor(toY + EPS);
-        const [from, to] = this.columns;
-        for (let row = first; row <= last; row++) {
-            for (let col = from; col <= to; col++) {
-                if (this.isStandable(world.getWrapped(col, row))) return row;
-            }
-        }
-        return null;
-    }
+	/** First row whose top surface the feet cross while falling, if any. */
+	landingRow(world: World, fromY: number, toY: number) {
+		// Only surfaces at or below the feet count; otherwise we'd snap upward.
+		const first = Math.ceil(fromY - EPS);
+		const last = Math.floor(toY + EPS);
+		const [from, to] = this.columns;
+		for (let row = first; row <= last; row++) {
+			for (let col = from; col <= to; col++) {
+				if (this.isStandable(world.getWrapped(col, row))) return row;
+			}
+		}
+		return null;
+	}
 
-    /** Surface the head bumps into while rising. */
-    ceilingAt(world: World, fromY: number, toY: number) {
-        const start = Math.floor(fromY - this.height + EPS);
-        const end = Math.ceil(toY - this.height - EPS);
-        const [from, to] = this.columns;
-        for (let surface = start; surface >= end; surface--) {
-            for (let col = from; col <= to; col++) {
-                if (this.isBlocking(world.getWrapped(col, surface - 1))) return surface;
-            }
-        }
-        return null;
-    }
+	/** Surface the head bumps into while rising. */
+	ceilingAt(world: World, fromY: number, toY: number) {
+		const start = Math.floor(fromY - this.height + EPS);
+		const end = Math.ceil(toY - this.height - EPS);
+		const [from, to] = this.columns;
+		for (let surface = start; surface >= end; surface--) {
+			for (let col = from; col <= to; col++) {
+				if (this.isBlocking(world.getWrapped(col, surface - 1))) return surface;
+			}
+		}
+		return null;
+	}
 
-    /** Any standable block under any part of the body. Using a feet-point
-     * sample alone flickers when the player straddles an edge: the point is
-     * over air every other step while the body is still supported. */
-    hasSupport(world: World) {
-        const row = Math.floor(this.y + EPS);
-        const [from, to] = this.columns;
-        for (let col = from; col <= to; col++) {
-            if (this.isStandable(world.getWrapped(col, row))) return true;
-        }
-        return false;
-    }
+	/** Any standable block under any part of the body. Using a feet-point
+	 * sample alone flickers when the player straddles an edge: the point is
+	 * over air every other step while the body is still supported. */
+	hasSupport(world: World) {
+		const row = Math.floor(this.y + EPS);
+		const [from, to] = this.columns;
+		for (let col = from; col <= to; col++) {
+			if (this.isStandable(world.getWrapped(col, row))) return true;
+		}
+		return false;
+	}
 
-    depenetrate(dt: number, world: World) {
-        if (!this.collidesSolid(world, this.x, this.y)) return;
-        let high = LIFT_RATE * dt;
-        for (let d = MAX_STEP; d < LIFT_RATE * dt; d += MAX_STEP) {
-            if (!this.collidesSolid(world, this.x, this.y - d)) {
-                high = d;
-                break;
-            }
-        }
-        this.y -= high;
-        this.yv = 0;
-    }
+	depenetrate(dt: number, world: World) {
+		if (!this.collidesSolid(world, this.x, this.y)) return;
+		let high = LIFT_RATE * dt;
+		for (let d = MAX_STEP; d < LIFT_RATE * dt; d += MAX_STEP) {
+			if (!this.collidesSolid(world, this.x, this.y - d)) {
+				high = d;
+				break;
+			}
+		}
+		this.y -= high;
+		this.yv = 0;
+	}
 
-    moveHorizontal(dx: number, world: World) {
-        const steps = Math.max(1, Math.ceil(Math.abs(dx) / MAX_STEP));
-        for (let i = 0; i < steps; i++) {
-            const next = this.x + dx / steps;
-            if (this.collidesSolid(world, next, this.y)) break;
-            this.x = next;
-        }
-    }
+	moveHorizontal(dx: number, world: World) {
+		const steps = Math.max(1, Math.ceil(Math.abs(dx) / MAX_STEP));
+		for (let i = 0; i < steps; i++) {
+			const next = this.x + dx / steps;
+			if (this.collidesSolid(world, next, this.y)) break;
+			this.x = next;
+		}
+	}
 
-    /** Returns true if this step ended with the feet on a surface. */
-    moveVertical(dy: number, world: World) {
-        const steps = Math.max(1, Math.ceil(Math.abs(dy) / MAX_STEP));
-        for (let i = 0; i < steps; i++) {
-            const fromY = this.y;
-            const toY = fromY + dy / steps;
-            if (dy > 0) {
-                const row = this.landingRow(world, fromY, toY);
-                if (row !== null) {
-                    this.y = row;
-                    this.yv = 0;
-                    return true;
-                }
-            } else if (dy < 0) {
-                const surface = this.ceilingAt(world, fromY, toY);
-                if (surface !== null) {
-                    this.y = surface + this.height;
-                    this.yv = 0;
-                    return false;
-                }
-            }
-            if (this.collidesSolid(world, this.x, toY)) {
-                this.yv = 0;
-                return false;
-            }
-            this.y = toY;
-        }
-        return false;
-    }
+	/** Returns true if this step ended with the feet on a surface. */
+	moveVertical(dy: number, world: World) {
+		const steps = Math.max(1, Math.ceil(Math.abs(dy) / MAX_STEP));
+		for (let i = 0; i < steps; i++) {
+			const fromY = this.y;
+			const toY = fromY + dy / steps;
+			if (dy > 0) {
+				const row = this.landingRow(world, fromY, toY);
+				if (row !== null) {
+					this.y = row;
+					this.yv = 0;
+					return true;
+				}
+			} else if (dy < 0) {
+				const surface = this.ceilingAt(world, fromY, toY);
+				if (surface !== null) {
+					this.y = surface + this.height;
+					this.yv = 0;
+					return false;
+				}
+			}
+			if (this.collidesSolid(world, this.x, toY)) {
+				this.yv = 0;
+				return false;
+			}
+			this.y = toY;
+		}
+		return false;
+	}
 
-    /** Ported from §@$§.step()/§class§()/move()/§=E§. */
-    step(dt: number, world: World) {
-        this.depenetrate(dt / 1000, world);
-        const landed = this.moveVertical(this.yv, world);
-        this.moveHorizontal(this.xv, world);
+	/** Ported from §@$§.step()/§class§()/move()/§=E§. */
+	step(dt: number, world: World) {
+		this.depenetrate(dt / 1000, world);
+		const landed = this.moveVertical(this.yv, world);
+		this.moveHorizontal(this.xv, world);
 
-        this.x = wrap(this.x, world.width);
-        this.y = wrap(this.y, world.height);
+		this.x = wrap(this.x, world.width);
+		this.y = wrap(this.y, world.height);
 
-        const body = Array.from(this.bodyBlocks(world));
-        const inWater = body.some(block => block === Blocks.WATER);
-        const inLava = body.some(block => block === Blocks.LAVA);
-        const inFluid = inWater || inLava;
-        const onGround = landed || this.hasSupport(world);
-        const canJump = onGround || inFluid;
+		const body = Array.from(this.bodyBlocks(world));
+		const inWater = body.some((block) => block === Blocks.WATER);
+		const inLava = body.some((block) => block === Blocks.LAVA);
+		const inFluid = inWater || inLava;
+		const onGround = landed || this.hasSupport(world);
+		const canJump = onGround || inFluid;
 
-        this.xv = this.lr * WALK_SPEED;
-        if (onGround) this.yv = 0;
-        else this.yv += this.ud < 0 ? FAST_FALL : GRAVITY;
-        if (this.ud > 0 && canJump) this.yv = JUMP_SPEED;
-        if (inFluid) {
-            this.xv *= FLUID_X_DAMP;
-            this.yv *= this.ud < 0 ? FLUID_DOWN_DAMP : FLUID_Y_DAMP;
-        }
-        this.xv = clamp(this.xv, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED);
-        this.yv = clamp(this.yv, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED);
+		this.xv = this.lr * WALK_SPEED;
+		if (onGround) this.yv = 0;
+		else this.yv += this.ud < 0 ? FAST_FALL : GRAVITY;
+		if (this.ud > 0 && canJump) this.yv = JUMP_SPEED;
+		if (inFluid) {
+			this.xv *= FLUID_X_DAMP;
+			this.yv *= this.ud < 0 ? FLUID_DOWN_DAMP : FLUID_Y_DAMP;
+		}
+		this.xv = clamp(this.xv, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED);
+		this.yv = clamp(this.yv, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED);
 
-        this.jumping = !canJump || this.yv < 0;
-        if (this.lr !== 0)
-            this.flipped = this.lr < 0;
-        this.walking = this.lr !== 0;
+		this.jumping = !canJump || this.yv < 0;
+		if (this.lr !== 0) this.flipped = this.lr < 0;
+		this.walking = this.lr !== 0;
 
-        if (inWater) {
-            this.fire.clear();
-            this.burn = 0;
-        } else if (inLava) {
-            this.burn = BURN_MS;
-        } else {
-            this.burn = Math.max(0, this.burn - dt);
-        }
-    }
+		if (inWater) {
+			this.fire.clear();
+			this.burn = 0;
+		} else if (inLava) {
+			this.burn = BURN_MS;
+		} else {
+			this.burn = Math.max(0, this.burn - dt);
+		}
+	}
 
-    update(dt: number, world: World) {
-        this.psa += dt;
-        const steps = Math.floor(this.psa / PLAYER_STEP_MS);
-        this.psa -= steps * PLAYER_STEP_MS;
-        for (let i = 0; i < steps; ++i)
-            this.step(PLAYER_STEP_MS, world);
-        this.fire.update(dt, this.burn > 0);
-    }
+	update(dt: number, world: World) {
+		this.psa += dt;
+		const steps = Math.floor(this.psa / PLAYER_STEP_MS);
+		this.psa -= steps * PLAYER_STEP_MS;
+		for (let i = 0; i < steps; ++i) this.step(PLAYER_STEP_MS, world);
+		this.fire.update(dt, this.burn > 0);
+	}
 
-    render(ctx: CanvasRenderingContext2D, x: number, y: number) {
-        const h = this.height * BLOCK_SIZE;
-        renderPlayer(ctx, this, x, y, h);
-        this.fire.draw(ctx, x, y, h);
+	render(ctx: CanvasRenderingContext2D, x: number, y: number) {
+		const h = this.height * BLOCK_SIZE;
+		renderPlayer(ctx, this, x, y, h);
+		this.fire.draw(ctx, x, y, h);
 
-        ctx.save();
-        ctx.translate(Math.round(x), Math.round(y + 10));
-        ctx.font = '14px "Bitstream Vera Sans", sans-serif';
-        ctx.textAlign = "center";
-        ctx.textBaseline = "top";
-        ctx.lineJoin = "round";
-        ctx.lineWidth = 0.5;
-        ctx.strokeStyle = "white";
-        ctx.strokeText(this.name, 0, 0);
-        ctx.fillStyle = this.color;
-        ctx.fillText(this.name, 0, 0);
-        ctx.restore();
-    }
+		ctx.save();
+		ctx.translate(Math.round(x), Math.round(y + 10));
+		ctx.font = '14px "Bitstream Vera Sans", sans-serif';
+		ctx.textAlign = "center";
+		ctx.textBaseline = "top";
+		ctx.lineJoin = "round";
+		ctx.lineWidth = 0.5;
+		ctx.strokeStyle = "white";
+		ctx.strokeText(this.name, 0, 0);
+		ctx.fillStyle = this.color;
+		ctx.fillText(this.name, 0, 0);
+		ctx.restore();
+	}
 }
