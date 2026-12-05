@@ -61,7 +61,8 @@ function onmessage(event: MessageEvent<any>) {
 	} else if (type === TYPES.LEAVE) {
 		multi.players.delete(data.id);
 	} else if (type === TYPES.CHAT) {
-		const player = multi.players.get(data.id) ?? { hue: undefined, name: `<${data.id}>` };
+        const player = multi.players.get(data.id) ?? { hue: undefined, name: `<${data.id}>`, speak: () => { } };
+		player.speak(data.msg);
 		addMsg(player.name, player.hue, data.msg);
 	}
 }
@@ -96,7 +97,8 @@ const multi = {
 		prop("psa");
 		send(TYPES.UPDATE, update);
 	},
-	chat: (msg: string) => {
+    chat: (msg: string) => {
+        multi.me.speak(msg);
 		addMsg(multi.me.name, multi.me.hue, msg);
 		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return;
 		send(TYPES.CHAT, { msg });

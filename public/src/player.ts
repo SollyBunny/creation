@@ -3,6 +3,8 @@ import { clamp, wrap } from "./math.ts";
 import { PLAYER_DEFAULT_COLOR, PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/constants.ts";
 import { FireSystem } from "./render/fire.ts";
 import { renderPlayer } from "./render/player.ts";
+import { drawSpeech, speechDuration } from "./render/speech.ts";
+import { type Vec2 } from "./types.ts";
 import { BLOCK_SIZE, Blocks, Collision, collisionOf, type World } from "./world.ts";
 
 // Original physics from the v33 decomp, local-player class §;J§/§@$§.
@@ -51,11 +53,16 @@ export class Player {
 	height = 7;
 	walking = false;
 	jumping = false;
-	flipped = false;
+    flipped = false;
+
 	burn = 0;
 	fire = new FireSystem();
-	// Overwritten with the exact per-frame nail position on first render.
-	zapOrigin = { x: 0, y: 0 };
+
+    // Overwritten with the exact per-frame nail position on first render.
+    zapOrigin = { x: 0, y: 0 };
+
+    speech: string | undefined = undefined;
+    speechDuration: number = 0;
 
 	get color() {
 		return this.hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${this.hue}, 100%, 30%)`;
@@ -236,16 +243,17 @@ export class Player {
 		const steps = Math.floor(this.psa / PLAYER_STEP_MS);
 		this.psa -= steps * PLAYER_STEP_MS;
 		for (let i = 0; i < steps; ++i) this.step(PLAYER_STEP_MS, world);
-		this.fire.update(dt, this.burn > 0);
+        this.fire.update(dt, this.burn > 0);
+        this.speechDuration = Math.max(0, this.speechDuration - dt);
 	}
 
-	render(ctx: CanvasRenderingContext2D, x: number, y: number) {
+	render(ctx: CanvasRenderingContext2D, pos: Vec2) {
 		const h = this.height * BLOCK_SIZE;
-		renderPlayer(ctx, this, x, y, h);
-		this.fire.draw(ctx, x, y, h);
+		renderPlayer(ctx, this, pos, h);
+		this.fire.draw(ctx, pos, h);
 
 		ctx.save();
-		ctx.translate(Math.round(x), Math.round(y + 10));
+		ctx.translate(Math.round(pos.x), Math.round(pos.y + 10));
 		ctx.font = '14px "Bitstream Vera Sans", sans-serif';
 		ctx.textAlign = "center";
 		ctx.textBaseline = "top";
@@ -256,5 +264,15 @@ export class Player {
 		ctx.fillStyle = this.color;
 		ctx.fillText(this.name, 0, 0);
 		ctx.restore();
-	}
+    }
+
+    speak(msg: string) {
+        this.speech = msg;
+        this.speechDuration = speechDuration(msg) * 1000;
+    }
+
+    renderSpeech(ctx: CanvasRenderingContext2D, pos: Vec2) {
+        if (this.speechDuration <= 0 || !this.speech) return;
+        drawSpeech(ctx, this.speech, pos, this.flipped);
+    }
 }

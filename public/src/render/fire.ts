@@ -2,6 +2,7 @@
 // original raster frames from the SWF; timing, matrices and alpha come from
 // the SWF timeline (see agents/build-fire-data.mjs).
 
+import { type Vec2 } from "../types.ts";
 import { FIRE_FRAMES, FIRE_FRAME_COUNT } from "./fire-data.ts";
 import { PLANK_FPS } from "./plank-render.mjs";
 
@@ -63,7 +64,7 @@ export class FireSystem {
 		this.acc = 0;
 	}
 
-	draw(ctx: CanvasRenderingContext2D, x: number, y: number, height: number) {
+	draw(ctx: CanvasRenderingContext2D, { x, y }: Vec2, height: number) {
 		const scale = (height / FLAME_H) * 1.8;
 		for (const p of this.particles) {
 			const f = FIRE_FRAMES[p.frame];

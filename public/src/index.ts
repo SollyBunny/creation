@@ -4,6 +4,7 @@ import "./map-polyfill.ts";
 import { wrap, wrappedDelta } from "./math.ts";
 import multi from "./multi/multi.ts";
 import { PoofSystem } from "./render/poof.ts";
+import { drawSpeech } from "./render/speech.ts";
 import { renderWorld } from "./render/world.ts";
 import { ZapSystem } from "./render/zap.ts";
 import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.ts";
@@ -240,10 +241,18 @@ function frame() {
 
 	ctx.clearRect(0, 0, can.width, can.height);
 
-	for (const player of multi.players.values()) {
-		const feet = toScreen(player.x, player.y);
-		player.render(ctx, feet.x, feet.y);
-	}
+    for (const player of multi.players.values()) {
+        if (player === multi.me) continue;
+		player.render(ctx, toScreen(player.x, player.y));
+    }
+    multi.me.render(ctx, toScreen(multi.me.x, multi.me.y));
+
+    for (const player of multi.players.values()) {
+        if (player === multi.me) continue;
+		player.renderSpeech(ctx, toScreen(player.x, player.y));
+    }
+	multi.me.renderSpeech(ctx, toScreen(multi.me.x, multi.me.y));
+
 	poofs.draw(ctx, toScreen);
 	zaps.draw(ctx, multi.me, toScreen);
 

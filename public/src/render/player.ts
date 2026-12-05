@@ -1,5 +1,6 @@
 import { frameTiming } from "../frame-timing.ts";
 import { type Player } from "../player.ts";
+import { type Vec2 } from "../types.ts";
 import { BLOCK_SIZE } from "../world.ts";
 import { PlankAnimator } from "./plank-render.mjs";
 import { ZAP_ORIGINS } from "./zap-origin-data.ts";
@@ -42,8 +43,7 @@ function advance(player: Player) {
 export function renderPlayer(
 	ctx: CanvasRenderingContext2D,
 	player: Player,
-	x: number,
-	y: number,
+	{ x, y }: Vec2,
 	height: number,
 ) {
 	const clip = advance(player);
