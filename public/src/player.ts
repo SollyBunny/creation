@@ -64,10 +64,6 @@ export class Player {
     speech: string | undefined = undefined;
     speechDuration: number = 0;
 
-	get color() {
-		return this.hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${this.hue}, 100%, 30%)`;
-	}
-
 	get columns() {
 		const from = Math.floor(this.x - BODY_WIDTH / 2 + EPS);
 		const to = Math.floor(this.x + BODY_WIDTH / 2 - EPS);
@@ -261,7 +257,7 @@ export class Player {
 		ctx.lineWidth = 0.5;
 		ctx.strokeStyle = "white";
 		ctx.strokeText(this.name, 0, 0);
-		ctx.fillStyle = this.color;
+		ctx.fillStyle = PLAYER_DEFAULT_COLOR;
 		ctx.fillText(this.name, 0, 0);
 		ctx.restore();
     }

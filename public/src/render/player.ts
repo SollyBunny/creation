@@ -64,6 +64,6 @@ export function renderPlayer(
 	ctx.translate(x, y);
 	ctx.scale((player.flipped ? -1 : 1) * scale, scale);
 	ctx.translate(FOOT_CENTRE[0], FOOT_CENTRE[1]);
-	clip.draw(ctx);
+	clip.draw(ctx, [player.hue === undefined ? "white" : `hsl(${player.hue}, 75%, 50%)`]);
 	ctx.restore();
 }

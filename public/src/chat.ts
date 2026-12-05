@@ -15,7 +15,7 @@ export function addMsg(author: string, hue: number | undefined, msg: string) {
 	const eAuthor = document.createElement("span");
 	eLine.appendChild(eAuthor);
 	eAuthor.textContent = `${author}: `;
-	eAuthor.style.color = hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${hue}, 100%, 50%)`;
+	eAuthor.style.color = hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${hue}, 75%, 50%)`;
 	const eMsg = document.createElement("span");
 	eLine.appendChild(eMsg);
 	eMsg.textContent = msg;

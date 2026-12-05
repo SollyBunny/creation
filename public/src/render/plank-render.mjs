@@ -9,6 +9,8 @@ const SETTLE_FRAMES = 2; // limb morph between stand and an active clip
 
 const COMMAND_SIZES = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, Z: 0 };
 
+let currentSpecialColors = [];
+
 function parsePath(d) {
     const tokens = d.match(/[A-Za-z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g);
     if (!tokens) return [];
@@ -86,6 +88,8 @@ function pathFor(cmds) {
 
 function rgba(c, alpha = 1) {
     if (!c) return null;
+    if (c[4] !== undefined && currentSpecialColors[c[4]] !== undefined)
+        return currentSpecialColors[c[4]];
     return `rgba(${c[0]},${c[1]},${c[2]},${c[3] * alpha})`;
 }
 
@@ -477,7 +481,12 @@ export class PlankAnimator {
         return { state: this.state, frame: this.frame, mode: "play" };
     }
 
-    draw(ctx) {
+    /**
+     * @param {CanvasRenderingContext2D} ctx
+     * @param {string[] | undefined} specialColors
+     */
+    draw(ctx, specialColors = []) {
+        currentSpecialColors = specialColors;
         const tr = this.transition;
         if (tr && tr.stage === "settle") {
             drawSettle(ctx, tr.state, tr.frame, tr.t);
@@ -489,5 +498,6 @@ export class PlankAnimator {
         }
         const v = this.visible;
         drawPlank(ctx, v.state, v.frame);
+        currentSpecialColors = [];
     }
 }
