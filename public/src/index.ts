@@ -6,6 +6,7 @@ import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.ts";
 import multi from "./multi/multi.ts";
 import { wrap, wrappedDelta } from "./math.ts";
 import "./map-polyfill.ts";
+import "./chat.ts";
 
 multi.connect();
 

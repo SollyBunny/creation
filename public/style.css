@@ -1,0 +1,117 @@
+:root {
+    --spacing: 8px;
+}
+
+@font-face {
+    font-family: "Bitstream Vera Sans";
+    src: url("/assets/bitstream vera sans.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+}
+
+@font-face {
+    font-family: "Insignia LT Std";
+    src: url("/assets/insignia lt std.ttf") format("truetype");
+    font-weight: normal;
+    font-style: normal;
+}
+
+body {
+    padding: 0;
+    margin: 0;
+    background-color: #1b1e24;
+    color: white;
+    overflow: hidden;
+}
+
+* {
+    box-sizing: border-box;
+    font-family: "Insignia LT Std";
+}
+
+#canvas, #world-canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    touch-action: none;
+    user-select: none;
+}
+
+#palette {
+    position: fixed;
+    top: var(--spacing);
+    right: var(--spacing);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing);
+}
+
+#palette button {
+    width: max(20px, 5vmin);
+    height: max(20px, 5vmin);
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+    /* Top-left 20x20 px of the 200x200 texture: a 2x2 block preview. */
+    background-size: 1000% 1000%;
+    background-position: 0 0;
+    outline: 2px solid #ffffffaa;
+    border-radius: 1px;
+    cursor: pointer;
+}
+
+#palette button.selected {
+    outline: 3px solid #990066;
+}
+
+#chat {
+    position: fixed;
+    left: var(--spacing);
+    bottom: var(--spacing);
+    background-color: #222222aa;
+    border-radius: var(--spacing);
+    min-height: 20em;
+    display: flex;
+    flex-direction: column;
+}
+
+#chat-messages {
+    padding: calc(var(--spacing) / 1.5);
+}
+
+#chat-form {
+    display: flex;
+    background-color: #dddddd;
+    color: black;
+    border-radius: 0 0 var(--spacing) var(--spacing);
+}
+
+#chat-input {
+    flex-grow: 1;
+    background-color: unset;
+    border: none;
+    margin: 0;
+    padding: var(--spacing);
+    border-radius: 0 0 0 var(--spacing);
+}
+
+#chat-send {
+    background-color: unset;
+    border: none;
+    margin: 0;
+    padding: var(--spacing);
+    height: calc(1lh + 2 * var(--spacing));
+    aspect-ratio: 1;
+    border-radius: 0 0 var(--spacing) 0;
+    overflow: clip;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#chat-send:active {
+    color: #444;
+}

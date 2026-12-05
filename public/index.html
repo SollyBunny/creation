@@ -5,64 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="A recreation of the now defunc game Creation by Jiggmin">
     <title>Creation</title>
-    <script src="./src/index.ts" type="module"></script>
-    <style>
-        @font-face {
-            font-family: "Bitstream Vera Sans";
-            src: url("./assets/bitstream vera sans.ttf") format("truetype");
-            font-weight: normal;
-            font-style: normal;
-        }
-        @font-face {
-            font-family: "Insignia LT Std";
-            src: url("./assets/insignia lt std.ttf") format("truetype");
-            font-weight: normal;
-            font-style: normal;
-        }
-        body {
-            padding: 0;
-            margin: 0;
-            background-color: #1b1e24;
-            font-family: "Insignia LT Std";
-            overflow: hidden;
-        }
-        * {
-            box-sizing: border-box;
-        }
-        #canvas, #world-canvas {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100vw;
-            height: 100vh;
-            touch-action: none;
-            user-select: none;
-        }
-        #palette {
-            position: fixed;
-            top: 8px;
-            right: 8px;
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
-        }
-        #palette button {
-            width: max(20px, 5vmin);
-            height: max(20px, 5vmin);
-            padding: 0;
-            border: 0;
-            background-color: transparent;
-            /* Top-left 20x20 px of the 200x200 texture: a 2x2 block preview. */
-            background-size: 1000% 1000%;
-            background-position: 0 0;
-            outline: 2px solid #ffffffaa;
-            border-radius: 1px;
-            cursor: pointer;
-        }
-        #palette button.selected {
-            outline: 3px solid #990066;
-        }
-    </style>
+    <script src="/src/index.ts" type="module"></script>
+    <link rel="stylesheet" href="/style.css">
 </head>
 <body>
     <canvas id="world-canvas">
@@ -72,12 +16,22 @@
         Your browser doesn't support Canvas
     </canvas>
     <div id="palette" aria-label="Block palette">
-        <button type="button" data-block="1" class="selected" style="background-image: url('assets/materials/plasma.jpg')"></button>
-        <button type="button" data-block="2" style="background-image: url('assets/materials/dirt.jpg')"></button>
-        <button type="button" data-block="3" style="background-image: url('assets/materials/steel.jpg')"></button>
-        <button type="button" data-block="4" style="background-image: url('assets/materials/water.png')"></button>
-        <button type="button" data-block="5" style="background-image: url('assets/materials/lava.jpg')"></button>
-        <button type="button" data-block="8" style="background-image: url('assets/materials/electricity.jpg')"></button>
+        <button type="button" data-block="1" tabindex="-1" title="plasma" style="background-image: url('/assets/materials/plasma.jpg')" class="selected"></button>
+        <button type="button" data-block="2" tabindex="-1" title="dirt" style="background-image: url('/assets/materials/dirt.jpg')"></button>
+        <button type="button" data-block="3" tabindex="-1" title="steel" style="background-image: url('/assets/materials/steel.jpg')"></button>
+        <button type="button" data-block="4" tabindex="-1" title="water" style="background-image: url('/assets/materials/water.png')"></button>
+        <button type="button" data-block="5" tabindex="-1" title="lava" style="background-image: url('/assets/materials/lava.jpg')"></button>
+        <button type="button" data-block="8" tabindex="-1" title="electricity" style="background-image: url('/assets/materials/electricity.jpg')"></button>
+    </div>
+    <div id="chat">
+        <div id="chat-messages"></div>
+        <div style="flex-grow: 1"></div>
+        <form id="chat-form">
+            <input id="chat-input" placeholder="Type messages here..." />
+            <button type="submit" id="chat-send" title="send">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path stroke-linejoin="round" stroke-linecap="round" d="M3,20V4l19,8L3,20Zm2-3l11.85-5L5,7v3.5L11,12L5,13.5V17Zm0,0V12V7v3.5v3V17Z"/></svg>
+            </button>
+        </form>
     </div>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // Player state, physics and input. All coordinates are in blocks.
 import { clamp, wrap } from "./math.ts";
-import { PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/constants.ts";
+import { PLAYER_DEFAULT_COLOR, PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/constants.ts";
 import { FireSystem } from "./render/fire.ts";
 import { renderPlayer } from "./render/player.ts";
 import { BLOCK_SIZE, Blocks, Collision, collisionOf, type World } from "./world.ts";
@@ -39,6 +39,7 @@ const EPS = 1e-6;
 export class Player {
     // Synced by server
     name = "?";
+    hue: number | undefined = undefined;
     x = 0;
     y = 16;
     xv = 0;
@@ -55,6 +56,10 @@ export class Player {
     fire = new FireSystem();
     // Overwritten with the exact per-frame nail position on first render.
     zapOrigin = { x: 0, y: 0 };
+
+    get color() {
+        return this.hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${this.hue}, 100%, 30%)`;
+    }
 
     get columns() {
         const from = Math.floor(this.x - BODY_WIDTH / 2 + EPS);
@@ -249,9 +254,9 @@ export class Player {
         ctx.textBaseline = "top";
         ctx.lineJoin = "round";
         ctx.lineWidth = 0.5;
-        ctx.strokeStyle = "#ffffffaa";
+        ctx.strokeStyle = "white";
         ctx.strokeText(this.name, 0, 0);
-        ctx.fillStyle = "#990066";
+        ctx.fillStyle = this.color;
         ctx.fillText(this.name, 0, 0);
         ctx.restore();
     }

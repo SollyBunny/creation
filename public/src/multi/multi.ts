@@ -1,5 +1,6 @@
+import { addMsg } from "../chat.ts";
 import { Player } from "../player.ts";
-import { TYPES } from "./constants.ts";
+import { PLAYER_DEFAULT_COLOR, TYPES } from "./constants.ts";
 import { type ServerUpdateData, type ServerPlayerData } from "./types.ts";
 
 const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
@@ -53,8 +54,12 @@ function onmessage(event: MessageEvent<any>) {
     } else if (type === TYPES.JOIN) {
         const player = multi.players.getOrInsertComputed(data.id, () => data.id === multi.id ? multi.me : new Player());
         player.name = data.name;
+        player.hue = data.hue;
     } else if (type === TYPES.LEAVE) {
         multi.players.delete(data.id);
+    } else if (type === TYPES.CHAT) {
+        const player = multi.players.get(data.id) ?? { hue: undefined, name: `<${(data.id)}>` };
+        addMsg(player.name, player.hue, data.msg);
     }
 }
 
@@ -92,6 +97,12 @@ const multi = {
             return;
         prop("psa");
         send(TYPES.UPDATE, update);
+    },
+    chat: (msg: string) => {
+        addMsg(multi.me.name, multi.me.hue, msg);
+        if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN)
+            return;
+        send(TYPES.CHAT, { msg });
     }
 };
 

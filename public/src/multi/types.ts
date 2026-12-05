@@ -8,4 +8,4 @@ export type ServerPlayerData = {
     psa: number,
 };
 
-export type ServerUpdateData = Partial<ServerPlayerData> & { name?: string, id: number }
+export type ServerUpdateData = Partial<ServerPlayerData> & { id: number, name?: string, hue?: number }

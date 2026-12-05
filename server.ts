@@ -2,7 +2,7 @@
 
 import { WebSocket, WebSocketServer } from "ws";
 import { clamp } from "./public/src/math.ts";
-import { PLAYER_MAX_SPEED, PLAYER_STEP_MS, TYPES } from "./public/src/multi/constants.ts";
+import { MAX_CHAT_LENGTH, PLAYER_MAX_SPEED, PLAYER_STEP_MS, TYPES } from "./public/src/multi/constants.ts";
 import { type ServerUpdateData, type ServerPlayerData } from "./public/src/multi/types.ts";
 
 export const wss = new WebSocketServer({
@@ -35,7 +35,8 @@ function sendUpdates() {
 class ServerPlayer implements ServerPlayerData {
     ws: WebSocket;
     id: number;
-    name: string;
+    name: string = "?";
+    hue: number = Math.floor(Math.random() * 360);
     x = 0;
     y = 16;
     xv = 0;
@@ -95,12 +96,13 @@ class ServerPlayer implements ServerPlayerData {
         players.set(this.id, this);
         console.log(`Connected ${this.id}`);
 
-        this.broadcast(TYPES.JOIN, { id: this.id, name: this.name });
+        this.broadcast(TYPES.JOIN, { id: this.id, name: this.name, hue: this.hue });
         this.send(TYPES.INIT, {
             id: this.id,
             updates: Array.from(players.entries().map(([id, playerData]) => ({
                 id,
                 name: playerData.name,
+                hue: playerData.hue,
                 x: playerData.x,
                 y: playerData.y,
                 xv: playerData.xv,
@@ -143,10 +145,13 @@ class ServerPlayer implements ServerPlayerData {
             prop("psa", v => clamp(v, 0, PLAYER_STEP_MS * 2));
             // TODO batch together updates
             sendUpdates();
+        } else if (type === TYPES.CHAT) {
+            const msg = (data.msg as string | undefined)?.slice(0, MAX_CHAT_LENGTH);
+            if (!msg) return;
+            this.broadcast(TYPES.CHAT, { id: this.id, msg });
         }
     }
 }
-
 
 function newId() {
     for (let i = 0; i < 32; ++i) {
