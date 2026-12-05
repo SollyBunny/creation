@@ -1,4 +1,4 @@
-import { wrap } from "./math.mjs";
+import { wrap } from "./math.ts";
 
 export const BLOCK_SIZE = 10;
 
@@ -50,11 +50,11 @@ const MATTER_OF = {
 };
 
 /** Matter class of a material id (not of a packed byte). */
-export function matterOf(type) {
+export function matterOf(type: number) {
     return MATTER_OF[type] ?? Matter.AIR;
 }
 
-export function typeOf(byte) {
+export function typeOf(byte: number) {
     return byte & TYPE_MASK;
 }
 
@@ -69,23 +69,23 @@ const DY = [0, 0, -1, 1];
 const TENDENCY_LEFT = 0;
 const TENDENCY_RIGHT = 1;
 
-function tendencyOf(byte) {
+function tendencyOf(byte: number) {
     return byte & FLAG_TENDENCY ? TENDENCY_RIGHT : TENDENCY_LEFT;
 }
 
-function withTendency(byte, tendency) {
+function withTendency(byte: number, tendency: number) {
     return tendency === TENDENCY_RIGHT
         ? byte | FLAG_TENDENCY
         : byte & ~FLAG_TENDENCY;
 }
 
-function flipTendency(byte) {
+function flipTendency(byte: number) {
     return byte ^ FLAG_TENDENCY;
 }
 
 /** Fresh byte for a newly created tile. Tendency starts at LEFT (the backing
  * field's default); plasma starts out permanently supported. */
-function tileByte(type, _x = 0, _y = 0) {
+function tileByte(type: number, _x = 0, _y = 0) {
     const byte = type & TYPE_MASK;
     return matterOf(type) === Matter.ANCHOR ? byte | FLAG_SECURE : byte;
 }
@@ -110,51 +110,57 @@ const BLOCK_COLLISION = {
 };
 
 /** Air (0) and electricity have no collision at all. */
-export function collisionOf(block) {
+export function collisionOf(block: number) {
     return BLOCK_COLLISION[block] ?? Collision.NONE;
 }
 
 export class World {
-    constructor(width, height) {
+    width: number;
+    height: number;
+    data: Uint8Array;
+    queued: Uint8Array;
+
+    // Scratch state for one simulation step. Persistent tile state lives
+    // entirely in `data`; these arrays are rebuilt each step.
+    active: number[] = [];
+    vacated: number[] = [];
+    // Vacancies created by user edits between steps (removeTile/setTile
+    // bookkeeping in the original map).
+    pendingVacated: number[] = [];
+    // Scratch for the security flood (§!1§ appends to the work vector).
+    work: number[] = [];
+
+    constructor(width: number, height: number) {
         this.width = width;
         this.height = height;
         this.data = new Uint8Array(this.width * this.height);
-        // Scratch state for one simulation step. Persistent tile state lives
-        // entirely in `data`; these arrays are rebuilt each step.
-        this.active = [];
-        this.vacated = [];
-        // Vacancies created by user edits between steps (removeTile/setTile
-        // bookkeeping in the original map).
-        this.pendingVacated = [];
-        // Scratch for the security flood (§!1§ appends to the work vector).
-        this.work = [];
         this.queued = new Uint8Array(width * height);
     }
 
-    index(x, y) {
+    index(x: number, y: number) {
         return y * this.width + x;
     }
 
-    wrapX(x) {
+    wrapX(x: number) {
         return wrap(x, this.width);
     }
 
-    wrapY(y) {
+    wrapY(y: number) {
         return wrap(y, this.height);
     }
 
     /** Raw packed tile byte, without wrapping. */
-    byte(x, y) {
+    byte(x: number, y: number) {
         if (x < 0 || y < 0 || x >= this.width || y >= this.height) return 0;
         return this.data[this.index(x, y)];
     }
 
     /** Raw packed tile byte with both coordinates wrapping. */
-    byteWrapped(x, y) {
+    byteWrapped(x: number, y: number) {
         return this.data[this.index(this.wrapX(x), this.wrapY(y))];
     }
 
-    setByteWrapped(x, y, byte) {
+    setByteWrapped(x: number, y: number, byte: number) {
         const i = this.index(this.wrapX(x), this.wrapY(y));
         // A cell that becomes empty can be filled by the cascade later in the
         // step (§]3§.setTile records it in the vacated-points vector).
@@ -162,22 +168,22 @@ export class World {
         this.data[i] = byte;
     }
 
-    clearCell(x, y) {
+    clearCell(x: number, y: number) {
         this.setByteWrapped(x, y, 0);
     }
 
     /** Material id only — the renderer and player do not see simulation flags. */
-    get(x, y) {
+    get(x: number, y: number) {
         return typeOf(this.byte(x, y));
     }
 
     /** Physics lookup with both coordinates wrapping around the looping world.
      * Terrain at the bottom edge becomes the roof above the top edge. */
-    getWrapped(x, y) {
+    getWrapped(x: number, y: number) {
         return typeOf(this.byteWrapped(x, y));
     }
 
-    place(x, y, block) {
+    place(x: number, y: number, block: number) {
         if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
         const i = this.index(x, y);
         const old = this.data[i];
@@ -240,7 +246,7 @@ export class World {
      * on every insecure tile; a tile that becomes secure (and is not liquid)
      * appends its insecure non-liquid neighbours to the work vector, which
      * is iterated with a dynamic length in the very same call. */
-    securityFlood(active) {
+    securityFlood(active: number[]) {
         const work = this.work;
         const queued = this.queued;
         work.length = 0;
@@ -265,7 +271,7 @@ export class World {
     }
 
     /** §]3§.native: append an insecure non-liquid neighbour once. */
-    native(work, queued, x, y) {
+    native(work: number[], queued: Uint8Array, x: number, y: number) {
         const i = this.index(this.wrapX(x), this.wrapY(y));
         const b = this.data[i];
         if (!b || (b & FLAG_SECURE) || queued[i]) return;
@@ -275,7 +281,7 @@ export class World {
     }
 
     /** §do§ / §[C§ / §]!§ considerSecurity implementations. */
-    considerSecurity(i) {
+    considerSecurity(i: number) {
         const b = this.data[i];
         if (!(b & TYPE_MASK)) return;
         const matter = matterOf(typeOf(b));
@@ -316,7 +322,7 @@ export class World {
 
     /** Reactions from §9E§/§0@§ (water) and §&5§ (lava). Electricity's
      * removal happens in considerSecurity (it is deleted when secure). */
-    react(i) {
+    react(i: number) {
         const b = this.data[i];
         if (!(b & TYPE_MASK)) return;
         const type = typeOf(b);
@@ -358,7 +364,7 @@ export class World {
     }
 
     /** §-$§: one tile's move(). `depth` is the recursive-displacement depth. */
-    moveAt(i, depth = 0, force = false) {
+    moveAt(i: number, depth = 0, force = false) {
         const b = this.data[i];
         if (!(b & TYPE_MASK) || ((b & FLAG_MOVED) && !force) || (b & FLAG_SECURE)) return false;
         const x = i % this.width, y = (i / this.width) | 0;
@@ -394,7 +400,7 @@ export class World {
             // §]!.move(): four conductor-gated phases, then a final climb.
             // C is §!F§ — only steel/water count as conductors.
             const D = tendencyOf(b) === TENDENCY_RIGHT ? -1 : 1;
-            const C = (cx, cy) => {
+            const C = (cx: number, cy: number) => {
                 const t = typeOf(this.byteWrapped(cx, cy));
                 return t === Blocks.STEEL || t === Blocks.WATER;
             };
@@ -435,7 +441,7 @@ export class World {
     /** §]3§.moveTile. An occupied destination is displaced by recursively
      * calling the occupant's move() first; only liquids have a depth cap.
      * `force` mirrors the original's stepNum stamp on the displaced tile. */
-    tryMove(fx, fy, tx, ty, depth = 0, force = false) {
+    tryMove(fx: number, fy: number, tx: number, ty: number, depth = 0, force = false) {
         const sx = this.wrapX(fx), sy = this.wrapY(fy);
         const src = this.index(sx, sy);
         const b = this.data[src];
@@ -519,7 +525,7 @@ export class World {
     }
 }
 
-function hash(x, y) {
+function hash(x: number, y: number) {
     let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
@@ -528,59 +534,11 @@ function hash(x, y) {
 /** The starting scene: empty space with one plasma platform, eight blocks
  * wide and one block thick, directly under the player's spawn. Plasma is the
  * original's anchor material, so the platform is stable under the tile sim. */
-export function makeInitialWorld(width, height, spawnX = 0, spawnY = 16) {
+export function makeInitialWorld(width: number, height: number, spawnX = 0, spawnY = 16) {
     const world = new World(width, height);
     const platformY = spawnY + 1;
     for (let x = spawnX - 4; x < spawnX + 4; x++) {
         world.place(world.wrapX(x), platformY, Blocks.PLASMA);
-    }
-    return world;
-}
-
-/** A simple generated terrain, with ground aligned to `groundRow`. */
-export function makeWorld(width, height, groundRow = Math.floor(height / 2)) {
-    const world = new World(width, height);
-    const ores = [Blocks.STEEL, Blocks.WATER, Blocks.LAVA, Blocks.ELECTRICITY, Blocks.PLASMA];
-    const ground = Math.max(0, Math.min(height - 1, groundRow));
-
-    for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-            const n = hash(x, y);
-            let block = 0;
-            if (y === ground) {
-                block = n < 0.12 ? Blocks.DIRT : Blocks.GRASS;
-            } else if (y > ground) {
-                const depth = y - ground;
-                if (depth < 3) {
-                    block = Blocks.DIRT;
-                } else {
-                    block = Blocks.ROCK;
-                    if (n < 0.035) {
-                        block = ores[Math.floor(hash(x + 17, y + 31) * ores.length)];
-                    }
-                }
-            }
-            world.data[world.index(x, y)] = tileByte(block, x, y);
-        }
-    }
-
-    // Scatter random blocks through the air so the materials show up above ground.
-    const materials = Object.values(Blocks);
-    for (let y = 0; y < ground; y++) {
-        for (let x = 0; x < width; x++) {
-            const i = world.index(x, y);
-            if (world.data[i] === 0 && Math.random() < 0.01) {
-                world.data[i] = tileByte(
-                    materials[Math.floor(Math.random() * materials.length)], x, y);
-            }
-        }
-    }
-
-    // The original levels are anchored by plasma. A bedrock row at the bottom
-    // keeps the generated terrain from collapsing when the sim starts; the
-    // world wraps vertically, so this row is also the roof above y = 0.
-    for (let x = 0; x < width; x++) {
-        world.data[world.index(x, height - 1)] = tileByte(Blocks.PLASMA, x, height - 1);
     }
     return world;
 }

@@ -4,7 +4,8 @@
 // (§^E§/§4,§.as §!!§) centres it on the changed tile; its frame script removes
 // it as frame 30 begins, so frames 1-29 are visible.
 
-import { BLOCK_SIZE } from "../world.mjs";
+import { type ToScreen, type Vec2 } from "../types.ts";
+import { BLOCK_SIZE } from "../world.ts";
 import { PLANK_FPS } from "./plank-render.mjs";
 
 export const POOF_FRAME_MS = 1000 / PLANK_FPS;
@@ -24,27 +25,25 @@ const images = Array.from({ length: LOADED_FRAME_COUNT }, (_, i) => {
 });
 
 export class PoofSystem {
-    constructor() {
-        this.poofs = [];
-    }
+    poofs: (Vec2 & { age: number })[] = [];
 
     /** Spawn at a painted/erased tile centre. Coordinates are world blocks
      * (the cell's top-left corner). */
-    spawn(x, y) {
+    spawn(x: number, y: number) {
         this.poofs.push({ x, y, age: 0 });
         if (this.poofs.length > MAX_POOFS) this.poofs.shift();
     }
 
-    update(delta) {
+    update(dt: number) {
         for (let i = this.poofs.length - 1; i >= 0; i--) {
             const poof = this.poofs[i];
-            poof.age += delta;
+            poof.age += dt;
             if (poof.age >= POOF_FRAME_MS * POOF_FRAME_COUNT) this.poofs.splice(i, 1);
         }
     }
 
     /** Draw in the effects layer, before the zap that accompanies it. */
-    draw(ctx, toScreen) {
+    draw(ctx: CanvasRenderingContext2D, toScreen: ToScreen) {
         const scale = BLOCK_SIZE / PNG_SIZE;
         for (const poof of this.poofs) {
             const frame = Math.min(Math.floor(poof.age / POOF_FRAME_MS), POOF_FRAME_COUNT - 1);

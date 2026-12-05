@@ -1,30 +1,31 @@
 import { PlankAnimator } from "./plank-render.mjs";
-import { ZAP_ORIGINS } from "./zap-origin-data.mjs";
-import { frameTiming } from "../frame-timing.mjs";
-import { BLOCK_SIZE } from "../world.mjs";
+import { ZAP_ORIGINS } from "./zap-origin-data.ts";
+import { frameTiming } from "../frame-timing.ts";
+import { BLOCK_SIZE } from "../world.ts";
+import { type Player } from "../player.ts";
 
 // Foot-to-head height of the plank artwork in its own SWF pixels.
 export const ART_HEIGHT = 142.5;
 const FOOT_CENTRE = [12, 0];
 
-const animators = new WeakMap();
+const animators: WeakMap<Player, PlankAnimator> = new WeakMap();
 
-function animatorFor(player) {
+function animatorFor(player: Player) {
     let clip = animators.get(player);
     if (!clip) {
-        clip = new PlankAnimator("stand");
+        clip = new PlankAnimator();
         animators.set(player, clip);
     }
     return clip;
 }
 
-function desiredState(player) {
+function desiredState(player: Player) {
     if (player.jumping) return "jump";
     if (player.walking) return "walk";
     return "stand";
 }
 
-function advance(player) {
+function advance(player: Player) {
     const clip = animatorFor(player);
     const next = desiredState(player);
     const current = clip.transition
@@ -36,7 +37,7 @@ function advance(player) {
 }
 
 /** Draw one player at screen (x, y) with the given pixel height. */
-export function renderPlayer(ctx, player, x, y, height) {
+export function renderPlayer(ctx: CanvasRenderingContext2D, player: Player, x: number, y: number, height: number) {
     const clip = advance(player);
     const scale = height / ART_HEIGHT;
 

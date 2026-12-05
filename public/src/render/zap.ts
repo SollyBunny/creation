@@ -4,7 +4,9 @@
 // (§^E§/§4,§.as §!!§) stretches the clip from the player's nail head to the
 // changed tile, rotates it to face that tile, and plays the timeline once.
 
-import { BLOCK_SIZE } from "../world.mjs";
+import { type Player } from "../player.ts";
+import { type Vec2, type ToScreen } from "../types.ts";
+import { BLOCK_SIZE } from "../world.ts";
 import { PLANK_FPS } from "./plank-render.mjs";
 
 export const ZAP_FRAME_MS = 1000 / PLANK_FPS;
@@ -29,25 +31,23 @@ const images = Array.from({ length: LOADED_FRAME_COUNT }, (_, i) => {
 });
 
 export class ZapSystem {
-    constructor() {
-        this.zaps = [];
-    }
+    zaps: (Vec2 & { age: number })[] = [];
 
-    spawn(x, y) {
+    spawn(x: number, y: number) {
         this.zaps.push({ x, y, age: 0 });
         if (this.zaps.length > MAX_ZAPS) this.zaps.shift();
     }
 
-    update(delta) {
+    update(dt: number) {
         for (let i = this.zaps.length - 1; i >= 0; i--) {
             const zap = this.zaps[i];
-            zap.age += delta;
+            zap.age += dt;
             if (zap.age >= ZAP_FRAME_MS * ZAP_FRAME_COUNT) this.zaps.splice(i, 1);
         }
     }
 
     /** Draw after the player: the original effects layer is added last. */
-    draw(ctx, player, toScreen) {
+    draw(ctx: CanvasRenderingContext2D, player: Player, toScreen: ToScreen) {
         for (const zap of this.zaps) {
             const frame = Math.min(Math.floor(zap.age / ZAP_FRAME_MS), ZAP_FRAME_COUNT - 1);
             const img = images[frame];

@@ -384,12 +384,12 @@ export function drawPlank(ctx, state, frame) {
  * current pose straight back without replaying the rest of the clip.
  */
 export class PlankAnimator {
-    constructor(state = "stand") {
-        this.state = state;
-        this.frame = 0;
-        this.acc = 0;
-        this.transition = null;
-    }
+    frame = 0;
+    acc = 0;
+    /** @type { null | { stage: string, state: "stand" | "walk" | "jump" } } */
+    transition = null;
+    /** @type { "stand" | "walk" | "jump" } */
+    state = "stand";
 
     setState(next) {
         if (!(next in STATE_FRAMES)) return;

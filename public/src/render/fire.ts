@@ -2,7 +2,7 @@
 // original raster frames from the SWF; timing, matrices and alpha come from
 // the SWF timeline (see agents/build-fire-data.mjs).
 
-import { FIRE_FRAMES, FIRE_FRAME_COUNT } from "./fire-data.mjs";
+import { FIRE_FRAMES, FIRE_FRAME_COUNT } from "./fire-data.ts";
 import { PLANK_FPS } from "./plank-render.mjs";
 
 const FRAME_MS = 1000 / PLANK_FPS;
@@ -18,10 +18,15 @@ const images = Array.from({ length: 5 }, (_, i) => {
 });
 
 export class FireSystem {
-    constructor() {
-        this.acc = 0;
-        this.particles = [];
-    }
+    acc = 0
+    particles: {
+        xOffset: number,
+        mirror: number,
+        scaleY: number,
+        flame: number,
+        age: number,
+        frame: number,
+    }[] = [];
 
     spawn() {
         this.particles.push({
@@ -34,9 +39,9 @@ export class FireSystem {
         });
     }
 
-    update(delta, burning) {
+    update(dt: number, burning: boolean) {
         if (burning) {
-            this.acc += delta;
+            this.acc += dt;
             const interval = FRAME_MS * SPAWN_FRAMES;
             while (this.acc >= interval) {
                 this.acc -= interval;
@@ -48,7 +53,7 @@ export class FireSystem {
 
         for (let i = this.particles.length - 1; i >= 0; i--) {
             const p = this.particles[i];
-            p.age += delta;
+            p.age += dt;
             p.frame = Math.floor(p.age / FRAME_MS);
             if (p.frame >= FIRE_FRAME_COUNT - 1) this.particles.splice(i, 1);
         }
@@ -58,7 +63,7 @@ export class FireSystem {
         this.acc = 0;
     }
 
-    draw(ctx, x, y, height) {
+    draw(ctx: CanvasRenderingContext2D, x: number, y: number, height: number) {
         const scale = height / FLAME_H * 1.8;
         for (const p of this.particles) {
             const f = FIRE_FRAMES[p.frame];

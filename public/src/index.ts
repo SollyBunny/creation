@@ -1,33 +1,29 @@
-import { frameTiming, tickFrame } from "./frame-timing.mjs";
-import { renderWorld } from "./render/world.mjs";
-import { PoofSystem } from "./render/poof.mjs";
-import { ZapSystem } from "./render/zap.mjs";
-import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.mjs";
-import multi from "./multi/multi.mjs";
-import { wrap, wrappedDelta } from "./math.mjs";
-import { PLAYER_STEP_MS } from "./multi/constants.mjs";
+import { frameTiming, tickFrame } from "./frame-timing.ts";
+import { renderWorld } from "./render/world.ts";
+import { PoofSystem } from "./render/poof.ts";
+import { ZapSystem } from "./render/zap.ts";
+import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.ts";
+import multi from "./multi/multi.ts";
+import { wrap, wrappedDelta } from "./math.ts";
+import "./map-polyfill.ts";
 
 multi.connect();
-const player = multi.me;
 
-globalThis.debug = {
-    frameTiming,
-    multi
+(globalThis as any).debug = {
+    multi,
+    frameTiming
 };
 
-/** @type {HTMLCanvasElement} */
-const worldCan = document.getElementById("world-canvas");
-const gl = worldCan?.getContext("webgl2", { alpha: false, antialias: false });
+const worldCan = document.getElementById("world-canvas") as HTMLCanvasElement;
+const gl = worldCan.getContext("webgl2", { alpha: false, antialias: false });
 
-/** @type {HTMLCanvasElement} */
-const can = document.getElementById("canvas");
+const can = document.getElementById("canvas") as HTMLCanvasElement;
 const ctx = can.getContext("2d", { alpha: true });
-if (!ctx) {
-    alert("Failed to create draw context");
-}
-if (!gl) {
-    console.warn("WebGL2 unavailable; using the flat background");
-}
+
+if (!ctx)
+    alert("Failed to create 2d context");
+if (!gl)
+    alert("Failed to create webgl2 context");
 
 // Game coordinates are in blocks. BLOCK_SIZE converts them to screen pixels.
 const camera = { x: 0, y: 0 };
@@ -44,12 +40,12 @@ let stepAccumulator = 0;
 /** Snap a block-space camera position to whole screen pixels, so the world
  * texture is always sampled at the same sub-pixel phase and cannot flicker
  * by one texel as the player moves between positions. */
-function snapCamera(value) {
+function snapCamera(value: number) {
     return Math.round(value * BLOCK_SIZE) / BLOCK_SIZE;
 }
 
 /** World-block position to screen pixels. */
-function toScreen(x, y) {
+function toScreen(x: number, y: number) {
     return {
         x: can.width / 2 + wrappedDelta(x - camera.x, world.width) * BLOCK_SIZE,
         y: can.height / 2 + wrappedDelta(y - camera.y, world.width) * BLOCK_SIZE,
@@ -72,9 +68,9 @@ window.addEventListener("resize", resize);
 
 // Block palette: the selected button is outlined in the name-text colour.
 let selectedBlock = Blocks.PLASMA;
-const paletteButtons = [...document.querySelectorAll("#palette button")];
+const paletteButtons = Array.from(document.querySelectorAll("#palette button")) as HTMLButtonElement[];
 
-function selectButton(button) {
+function selectButton(button: HTMLButtonElement) {
     selectedBlock = Number(button.dataset.block);
     for (const other of paletteButtons) {
         other.classList.toggle("selected", other === button);
@@ -92,7 +88,7 @@ window.addEventListener("keydown", event => {
     }
 });
 
-function putCell(x, y, block) {
+function putCell(x: number, y: number, block: number) {
     x = wrap(x, world.width);
     y = wrap(y, world.height);
     if (world.get(x, y) === block) return;
@@ -103,7 +99,7 @@ function putCell(x, y, block) {
 
 /** Bresenham between two wrapped cells. The delta takes the short way around
  * the looping world, and every visited cell is wrapped before placement. */
-function paintLine(x0, y0, dx, dy, block) {
+function paintLine(x0: number, y0: number, dx: number, dy: number, block: number) {
     dx = wrappedDelta(dx, world.width);
     dy = wrappedDelta(dy, world.height);
 
@@ -122,11 +118,11 @@ function paintLine(x0, y0, dx, dy, block) {
 }
 
 let painting = false;
-let cursor = null;        // last known pointer position in canvas pixels
-let lastPaintCell = null; // last painted block, in wrapped world coordinates
+let cursor: { x: number, y: number } | undefined = undefined;        // last known pointer position in canvas pixels
+let lastPaintCell: { x: number, y: number } | undefined = undefined; // last painted block, in wrapped world coordinates
 let paintBlock = Blocks.PLASMA;
 
-function paintAtScreen(sx, sy) {
+function paintAtScreen(sx: number, sy: number) {
     const x = Math.floor(camera.x + (sx - can.width / 2) / BLOCK_SIZE);
     const y = Math.floor(camera.y + (sy - can.height / 2) / BLOCK_SIZE);
     if (lastPaintCell) {
@@ -140,7 +136,7 @@ function paintAtScreen(sx, sy) {
     lastPaintCell = { x, y };
 }
 
-function paintAt(event) {
+function paintAt(event: PointerEvent) {
     event.preventDefault();
     const rect = can.getBoundingClientRect();
     cursor = {
@@ -152,25 +148,26 @@ function paintAt(event) {
     paintAtScreen(cursor.x, cursor.y);
 }
 
+function stopPainting(event: PointerEvent) {
+    event?.preventDefault();
+    painting = false;
+    cursor = undefined;
+    lastPaintCell = undefined;
+    if (event && can.hasPointerCapture(event.pointerId)) {
+        can.releasePointerCapture(event.pointerId);
+    }
+}
+
 can.addEventListener("pointerdown", event => {
     event.preventDefault();
     painting = true;
-    lastPaintCell = null;
+    lastPaintCell = undefined;
     can.setPointerCapture(event.pointerId);
     paintAt(event);
 });
 can.addEventListener("pointermove", event => {
     if (painting) paintAt(event);
 });
-function stopPainting(event) {
-    event?.preventDefault();
-    painting = false;
-    cursor = null;
-    lastPaintCell = null;
-    if (event && can.hasPointerCapture(event.pointerId)) {
-        can.releasePointerCapture(event.pointerId);
-    }
-}
 can.addEventListener("pointerup", stopPainting);
 can.addEventListener("pointercancel", stopPainting);
 window.addEventListener("pointerup", stopPainting);
@@ -184,6 +181,9 @@ window.addEventListener("keyup", event => keys.delete(event.key.toLowerCase()));
 window.addEventListener("blur", () => keys.clear());
 
 function frame() {
+    if (!gl || !ctx)
+        return;
+
     const delta = tickFrame();
     window.requestAnimationFrame(frame);
 
@@ -197,23 +197,16 @@ function frame() {
 
     const deltaUpdateStart = performance.now();
 
-    player.ud = Number(keys.has("w") || keys.has(" ") || keys.has("arrowup")) - Number(keys.has("s") || keys.has("arrowdown"));
-    player.lr = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
-    for (const p of Object.values(multi.players))
-        p.update(delta);
-    multi.psa += delta;
-    const steps = Math.floor(multi.psa / PLAYER_STEP_MS);
-    multi.psa -= steps * PLAYER_STEP_MS;
-    for (let i = 0; i < steps; ++i) {
-        for (const p of Object.values(multi.players))
-            p.step(PLAYER_STEP_MS, world);
-    }
+    multi.me.ud = Number(keys.has("w") || keys.has(" ") || keys.has("arrowup")) - Number(keys.has("s") || keys.has("arrowdown"));
+    multi.me.lr = Number(keys.has("d") || keys.has("arrowright")) - Number(keys.has("a") || keys.has("arrowleft"));
+    for (const player of multi.players.values())
+        player.update(delta, world);
     multi.update();
 
     poofs.update(delta);
     zaps.update(delta);
-    camera.x = snapCamera(player.x);
-    camera.y = snapCamera(player.y - player.height / 2);
+    camera.x = snapCamera(multi.me.x);
+    camera.y = snapCamera(multi.me.y - multi.me.height / 2);
 
     // Keep painting while the button is held, even when the cursor is still:
     // the camera follows the player, so the tile under it changes as we fall
@@ -222,24 +215,22 @@ function frame() {
 
     frameTiming.deltaUpdate = performance.now() - deltaUpdateStart;
 
-    if (gl) {
-        const deltaRenderGlStart = performance.now();
-        renderWorld(gl, world, camera.x, camera.y, 1);
-        frameTiming.deltaRenderGl = performance.now() - deltaRenderGlStart;
-    }
+    const deltaRenderGlStart = performance.now();
+    renderWorld(gl, world, camera.x, camera.y, 1);
+    frameTiming.deltaRenderGl = performance.now() - deltaRenderGlStart;
 
     const deltaRenderStart = performance.now();
 
     ctx.clearRect(0, 0, can.width, can.height);
 
-    for (const p of Object.values(multi.players)) {
-        const feet = toScreen(p.x, p.y);
-        p.render(ctx, feet.x, feet.y);
+    for (const player of multi.players.values()) {
+        const feet = toScreen(player.x, player.y);
+        player.render(ctx, feet.x, feet.y);
     }
     poofs.draw(ctx, toScreen);
-    zaps.draw(ctx, player, toScreen);
+    zaps.draw(ctx, multi.me, toScreen);
 
-    const fps = (value) => isFinite(value) ? value.toFixed(2) : "--";
+    const fps = (value: number) => isFinite(value) ? value.toFixed(2) : "--";
 
     ctx.fillStyle = "black";
     ctx.font = '12px "Bitstream Vera Sans", sans-serif';
@@ -249,7 +240,7 @@ function frame() {
     ctx.lineWidth = 2;
     ctx.strokeStyle = "#ffffff";
 
-    const drawOutlinedText = (text, x, y) => {
+    const drawOutlinedText = (text: string, x: number, y: number) => {
         ctx.strokeText(text, x, y);
         ctx.fillText(text, x, y);
     };
@@ -259,4 +250,6 @@ function frame() {
 
     frameTiming.deltaRender = performance.now() - deltaRenderStart;
 }
-window.requestAnimationFrame(frame);
+
+if (gl && ctx)
+    window.requestAnimationFrame(frame);

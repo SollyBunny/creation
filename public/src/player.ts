@@ -1,8 +1,9 @@
 // Player state, physics and input. All coordinates are in blocks.
-import { clamp, wrap } from "./math.mjs";
-import { FireSystem } from "./render/fire.mjs";
-import { renderPlayer } from "./render/player.mjs";
-import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
+import { clamp, wrap } from "./math.ts";
+import { PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/constants.ts";
+import { FireSystem } from "./render/fire.ts";
+import { renderPlayer } from "./render/player.ts";
+import { BLOCK_SIZE, Blocks, Collision, collisionOf, type World } from "./world.ts";
 
 // Original physics from the v33 decomp, local-player class §;J§/§@$§.
 // The shipped AS is full of junk branches; `ffdec -deobfuscate max <swf> <out>`
@@ -15,17 +16,16 @@ import { BLOCK_SIZE, Blocks, Collision, collisionOf } from "./world.mjs";
 //   jump §+G§ = -1    px/step                     -> -20 blocks/s, 5-block apex
 //   §@I§ = 0.01       px/step² gravity            -> 40 blocks/s²
 //   §-7§ = §1%§ = 4.9 px/step speed clamp         -> ±0.49 blocks/step
-//   in fluid: vx *= 0.6, vy *= 0.95 (0.995 with down held)
+//   in fluid: xv *= 0.6, yv *= 0.95 (0.995 with down held)
 //
 // There is no horizontal acceleration and no ground friction: §class§ sets
-// vx straight from the keys on every step, and skips gravity while grounded.
+// xv straight from the keys on every step, and skips gravity while grounded.
 // Two features from the previous build are kept on top of that model, per
 // request: holding down doubles gravity (fast fall) and drops through metal.
 const WALK_SPEED = 0.1;
 const JUMP_SPEED = -0.1;
 const GRAVITY = 0.001;
 const FAST_FALL = 0.002;
-const MAX_SPEED = 0.49;
 const FLUID_X_DAMP = 0.6;
 const FLUID_Y_DAMP = 0.95;
 const FLUID_DOWN_DAMP = 0.995;
@@ -37,25 +37,24 @@ const LIFT_RATE = 30; // blocks per second when rising out of a solid block
 const EPS = 1e-6;
 
 export class Player {
-    constructor(data) {
-        // Synced by server
-        this.name = "?";
-        this.x = 0;
-        this.y = 16;
-        this.vx = 0;
-        this.vy = 0;
-        this.lr = 0;
-        this.ud = 0;
+    // Synced by server
+    name = "?";
+    x = 0;
+    y = 16;
+    xv = 0;
+    yv = 0;
+    lr = 0;
+    ud = 0;
+    psa = 0;
 
-        this.height = 7;
-        this.walking = false;
-        this.jumping = false;
-        this.flipped = false;
-        this.burn = 0;
-        this.fire = new FireSystem();
-        // Overwritten with the exact per-frame nail position on first render.
-        this.zapOrigin = { x: 0, y: 0 };
-    }
+    height = 7;
+    walking = false;
+    jumping = false;
+    flipped = false;
+    burn = 0;
+    fire = new FireSystem();
+    // Overwritten with the exact per-frame nail position on first render.
+    zapOrigin = { x: 0, y: 0 };
 
     get columns() {
         const from = Math.floor(this.x - BODY_WIDTH / 2 + EPS);
@@ -64,7 +63,7 @@ export class Player {
     }
 
     /** Every block the player's body currently overlaps. */
-    *bodyBlocks(world, x = this.x, y = this.y) {
+    *bodyBlocks(world: World, x = this.x, y = this.y) {
         const from = Math.floor(x - BODY_WIDTH / 2 + EPS);
         const to = Math.floor(x + BODY_WIDTH / 2 - EPS);
         const top = Math.floor(y - this.height + EPS);
@@ -76,20 +75,20 @@ export class Player {
         }
     }
 
-    isBlocking(type) {
+    isBlocking(type: number) {
         return collisionOf(type) === Collision.SOLID;
     }
 
-    isStandable(type) {
+    isStandable(type: number) {
         return this.isBlocking(type)
             || (collisionOf(type) === Collision.PLATFORM && this.ud >= 0);
     }
 
-    isLiquid(type) {
+    isLiquid(type: number) {
         return type === Blocks.WATER || type === Blocks.LAVA;
     }
 
-    collidesSolid(world, x, y) {
+    collidesSolid(world: World, x: number, y: number) {
         for (const block of this.bodyBlocks(world, x, y)) {
             if (this.isBlocking(block)) return true;
         }
@@ -97,7 +96,7 @@ export class Player {
     }
 
     /** First row whose top surface the feet cross while falling, if any. */
-    landingRow(world, fromY, toY) {
+    landingRow(world: World, fromY: number, toY: number) {
         // Only surfaces at or below the feet count; otherwise we'd snap upward.
         const first = Math.ceil(fromY - EPS);
         const last = Math.floor(toY + EPS);
@@ -111,7 +110,7 @@ export class Player {
     }
 
     /** Surface the head bumps into while rising. */
-    ceilingAt(world, fromY, toY) {
+    ceilingAt(world: World, fromY: number, toY: number) {
         const start = Math.floor(fromY - this.height + EPS);
         const end = Math.ceil(toY - this.height - EPS);
         const [from, to] = this.columns;
@@ -126,7 +125,7 @@ export class Player {
     /** Any standable block under any part of the body. Using a feet-point
      * sample alone flickers when the player straddles an edge: the point is
      * over air every other step while the body is still supported. */
-    hasSupport(world) {
+    hasSupport(world: World) {
         const row = Math.floor(this.y + EPS);
         const [from, to] = this.columns;
         for (let col = from; col <= to; col++) {
@@ -135,10 +134,10 @@ export class Player {
         return false;
     }
 
-    depenetrate(dt, world) {
+    depenetrate(dt: number, world: World) {
         if (!this.collidesSolid(world, this.x, this.y)) return;
         let high = LIFT_RATE * dt;
-        for (let dy = MAX_STEP; dy < LIFT_RATE * dt; d += MAX_STEP) {
+        for (let d = MAX_STEP; d < LIFT_RATE * dt; d += MAX_STEP) {
             if (!this.collidesSolid(world, this.x, this.y - d)) {
                 high = d;
                 break;
@@ -148,7 +147,7 @@ export class Player {
         this.yv = 0;
     }
 
-    moveHorizontal(dx, world) {
+    moveHorizontal(dx: number, world: World) {
         const steps = Math.max(1, Math.ceil(Math.abs(dx) / MAX_STEP));
         for (let i = 0; i < steps; i++) {
             const next = this.x + dx / steps;
@@ -158,7 +157,7 @@ export class Player {
     }
 
     /** Returns true if this step ended with the feet on a surface. */
-    moveVertical(dy, world) {
+    moveVertical(dy: number, world: World) {
         const steps = Math.max(1, Math.ceil(Math.abs(dy) / MAX_STEP));
         for (let i = 0; i < steps; i++) {
             const fromY = this.y;
@@ -167,19 +166,19 @@ export class Player {
                 const row = this.landingRow(world, fromY, toY);
                 if (row !== null) {
                     this.y = row;
-                    this.vy = 0;
+                    this.yv = 0;
                     return true;
                 }
             } else if (dy < 0) {
                 const surface = this.ceilingAt(world, fromY, toY);
                 if (surface !== null) {
                     this.y = surface + this.height;
-                    this.vy = 0;
+                    this.yv = 0;
                     return false;
                 }
             }
             if (this.collidesSolid(world, this.x, toY)) {
-                this.vy = 0;
+                this.yv = 0;
                 return false;
             }
             this.y = toY;
@@ -188,10 +187,10 @@ export class Player {
     }
 
     /** Ported from §@$§.step()/§class§()/move()/§=E§. */
-    step(dt, world) {
+    step(dt: number, world: World) {
         this.depenetrate(dt / 1000, world);
-        const landed = this.moveVertical(this.vy, world);
-        this.moveHorizontal(this.vx, world);
+        const landed = this.moveVertical(this.yv, world);
+        this.moveHorizontal(this.xv, world);
 
         this.x = wrap(this.x, world.width);
         this.y = wrap(this.y, world.height);
@@ -203,16 +202,16 @@ export class Player {
         const onGround = landed || this.hasSupport(world);
         const canJump = onGround || inFluid;
 
-        this.vx = this.lr * WALK_SPEED;
-        if (onGround) this.vy = 0;
-        else this.vy += this.ud < 0 ? FAST_FALL : GRAVITY;
-        if (this.ud > 0 && canJump) this.vy = JUMP_SPEED;
+        this.xv = this.lr * WALK_SPEED;
+        if (onGround) this.yv = 0;
+        else this.yv += this.ud < 0 ? FAST_FALL : GRAVITY;
+        if (this.ud > 0 && canJump) this.yv = JUMP_SPEED;
         if (inFluid) {
-            this.vx *= FLUID_X_DAMP;
-            this.vy *= this.ud < 0 ? FLUID_DOWN_DAMP : FLUID_Y_DAMP;
+            this.xv *= FLUID_X_DAMP;
+            this.yv *= this.ud < 0 ? FLUID_DOWN_DAMP : FLUID_Y_DAMP;
         }
-        this.vx = clamp(this.vx, -MAX_SPEED, MAX_SPEED);
-        this.vy = clamp(this.vy, -MAX_SPEED, MAX_SPEED);
+        this.xv = clamp(this.xv, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED);
+        this.yv = clamp(this.yv, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED);
 
         this.jumping = !canJump || this.yv < 0;
         if (this.lr !== 0)
@@ -229,12 +228,16 @@ export class Player {
         }
     }
 
-    update(dt) {
+    update(dt: number, world: World) {
+        this.psa += dt;
+        const steps = Math.floor(this.psa / PLAYER_STEP_MS);
+        this.psa -= steps * PLAYER_STEP_MS;
+        for (let i = 0; i < steps; ++i)
+            this.step(PLAYER_STEP_MS, world);
         this.fire.update(dt, this.burn > 0);
     }
 
-    /** Render the player and its fire at screen (x, y) with the given height. */
-    render(ctx, x, y) {
+    render(ctx: CanvasRenderingContext2D, x: number, y: number) {
         const h = this.height * BLOCK_SIZE;
         renderPlayer(ctx, this, x, y, h);
         this.fire.draw(ctx, x, y, h);
