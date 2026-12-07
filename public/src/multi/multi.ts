@@ -17,7 +17,7 @@ const lastUpdate: Partial<ServerPlayerData> = {};
 
 function send<T extends keyof MsgClientMap>(type: T, data: MsgClientMap[T]) {
 	if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return false;
-	multi.ws.send(BSON.serialize({ type, data }));
+	multi.ws.send(BSON.serialize({ t: type, d: data }, { ignoreUndefined: true }));
 	return true;
 }
 
@@ -83,11 +83,11 @@ function onmessage({ type, data }: ServerMsg) {
 
 function onrawmessage(event: MessageEvent<any>) {
 	try {
-		const res = BSON.deserialize(event.data, {
-			promoteBuffers: true,
-		});
-		const type = res.type;
-		const data = res.data;
+        const res = BSON.deserialize(event.data, {
+            promoteBuffers: true,
+        });
+		const type = res.t;
+		const data = res.d;
 		onmessage({ type, data } as ServerMsg);
 	} catch (e) {
 		console.error(e);

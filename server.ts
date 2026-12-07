@@ -59,11 +59,12 @@ class ServerPlayer implements ServerPlayerData {
 	update: Partial<ServerUpdateData> | undefined = undefined;
 
 	send<T extends keyof MsgServerMap>(type: T, data: MsgServerMap[T]) {
-		this.ws.send(BSON.serialize({ type, data }));
+        const msg = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
+        this.ws.send(msg);
 	}
 
 	broadcast<T extends keyof MsgServerMap>(type: T, data: MsgServerMap[T]) {
-		const msg = BSON.serialize({ type, data });
+		const msg = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
 		for (const player of players.values()) {
 			if (player === this) continue;
 			player.ws.send(msg);
@@ -79,8 +80,8 @@ class ServerPlayer implements ServerPlayerData {
 					? Buffer.concat(msg)
 					: Buffer.from(msg);
 			const res = BSON.deserialize(buffer);
-			type = res.type;
-			data = res.data;
+			type = res.t;
+			data = res.d;
 		} catch {
 			this.ws.close(1007, "Invalid JSON");
 			return;
