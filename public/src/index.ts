@@ -41,6 +41,8 @@ function snapCamera(value: number) {
 
 /** World-block position to screen pixels. */
 function toScreen(x: number, y: number) {
+	if (x === multi.me.x && y === multi.me.y)
+		return { x: can.width / 2, y: can.height / 2 + (multi.me.height / 2) * BLOCK_SIZE };
 	return {
 		x: can.width / 2 + wrappedDelta(x - camera.x, multi.world.width) * BLOCK_SIZE,
 		y: can.height / 2 + wrappedDelta(y - camera.y, multi.world.width) * BLOCK_SIZE,
