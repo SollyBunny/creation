@@ -1,6 +1,6 @@
 // Player state, physics and input. All coordinates are in blocks.
 import { clamp, wrap } from "./math.ts";
-import { PLAYER_DEFAULT_COLOR, PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/constants.ts";
+import { PLAYER_DEFAULT_COLOR, PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/shared.ts";
 import { FireSystem } from "./render/fire.ts";
 import { renderPlayer } from "./render/player.ts";
 import { drawSpeech, speechDuration } from "./render/speech.ts";

@@ -1,6 +1,6 @@
 import { logColored, LogColorPart, renderColored } from "./log-color";
-import { MAX_CHAT_LENGTH } from "./multi/constants";
 import multi from "./multi/multi";
+import { MAX_CHAT_LENGTH } from "./multi/shared";
 import { type Vec2 } from "./types";
 
 const form = document.getElementById("chat-form") as HTMLFormElement;
