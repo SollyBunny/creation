@@ -11,6 +11,7 @@
 		"lint-check": "eslint ."
 	},
 	"dependencies": {
+		"bson": "^7.3.4",
 		"vite": "^8.4.1",
 		"ws": "^8.23.1"
 	},

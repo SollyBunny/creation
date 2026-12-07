@@ -10,25 +10,25 @@ const button = document.getElementById("chat-send") as HTMLButtonElement;
 const msgs = document.getElementById("chat-messages") as HTMLDivElement;
 
 function addElement(e: Node) {
-    if (msgs.children.length > 100) msgs.firstElementChild?.remove();
-    msgs.appendChild(e);
-    if (msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < msgs.clientHeight / 2)
-        msgs.scrollTo({
-            top: msgs.scrollHeight,
-            behavior: "smooth"
-        });
+	if (msgs.children.length > 100) msgs.firstElementChild?.remove();
+	msgs.appendChild(e);
+	if (msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < msgs.clientHeight / 2)
+		msgs.scrollTo({
+			top: msgs.scrollHeight,
+			behavior: "smooth",
+		});
 }
 
 export function addChatMessage(author: string, color: string, msg: string) {
-    const parts = [{ color, text: `${author}: ` }, msg];
-    logColored(...parts);
-    addElement(renderColored(...parts));
+	const parts = [{ color, text: `${author}: ` }, msg];
+	logColored(...parts);
+	addElement(renderColored(...parts));
 }
 
 export function addSystemMessage(...parts: LogColorPart[]) {
-    parts = [{ color: "yellow" }, ...parts];
-    logColored(...parts);
-    addElement(renderColored(...parts));
+	parts = [{ color: "yellow" }, ...parts];
+	logColored(...parts);
+	addElement(renderColored(...parts));
 }
 
 addSystemMessage("Welcome to Creation!");
@@ -45,8 +45,8 @@ function setFocus(event: Event, focus: boolean | undefined) {
 		input.setSelectionRange(input.value.length, input.value.length);
 	} else if (focus === false) {
 		input.blur();
-        button.blur();
-        msgs.blur();
+		button.blur();
+		msgs.blur();
 	}
 }
 

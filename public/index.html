@@ -13,8 +13,10 @@
 		<link rel="stylesheet" href="/style.css" />
 	</head>
 	<body>
-  		<canvas id="world-canvas" aria-label="Game canvas">Your browser doesn't support WebGL</canvas>
-  		<canvas id="canvas" aria-label="Game canvas">Your browser doesn't support Canvas</canvas>
+		<canvas id="world-canvas" aria-label="Game canvas"
+			>Your browser doesn't support WebGL</canvas
+		>
+		<canvas id="canvas" aria-label="Game canvas">Your browser doesn't support Canvas</canvas>
 		<div id="palette" aria-label="Block palette">
 			<button
 				type="button"
@@ -58,9 +60,18 @@
 			<div id="chat-messages"></div>
 			<div style="flex-grow: 1"></div>
 			<form id="chat-form">
-				<input id="chat-input" placeholder="Type messages here..." aria-label="Chat input" />
+				<input
+					id="chat-input"
+					placeholder="Type messages here..."
+					aria-label="Chat input"
+				/>
 				<button type="submit" id="chat-send" title="send">
-					<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" aria-label="Send">
+					<svg
+						xmlns="http://www.w3.org/2000/svg"
+						viewBox="0 0 24 24"
+						fill="currentColor"
+						aria-label="Send"
+					>
 						<path
 							stroke-linejoin="round"
 							stroke-linecap="round"

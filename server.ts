@@ -1,19 +1,22 @@
 #!/usr/bin/env -S node --experimental-strip-types
 
+import { BSON } from "bson";
 import { WebSocket, WebSocketServer } from "ws";
 import { clamp } from "./public/src/math.ts";
 import {
 	MAX_CHAT_LENGTH,
+	MSG_TYPE,
 	PLAYER_MAX_SPEED,
 	PLAYER_STEP_MS,
-	TYPES,
 } from "./public/src/multi/constants.ts";
 import { type ServerPlayerData, type ServerUpdateData } from "./public/src/multi/types.ts";
+import { World } from "./public/src/world.ts";
 
 export const wss = new WebSocketServer({
 	noServer: true,
 });
 
+const world = new World(256, 256);
 const players: Map<number, ServerPlayer> = new Map();
 
 function sendUpdates() {
@@ -29,7 +32,7 @@ function sendUpdates() {
 			});
 			updatesEmpty = false;
 		}
-		if (!updatesEmpty) player.send(TYPES.UPDATE, { updates });
+		if (!updatesEmpty) player.send(MSG_TYPE.UPDATE, { updates });
 	}
 	for (const player of players.values()) {
 		delete player.update;
@@ -44,7 +47,7 @@ class ServerPlayer implements ServerPlayerData {
 	name: string = "?";
 	hue: number = nextHue;
 	x = 0;
-	y = 16;
+	y = 0;
 	xv = 0;
 	yv = 0;
 	lr = 0;
@@ -53,7 +56,7 @@ class ServerPlayer implements ServerPlayerData {
 	update: Partial<ServerUpdateData> | undefined = undefined;
 
 	send(type: number, data: Record<string, unknown>) {
-		this.ws.send(JSON.stringify([type, data]));
+		this.ws.send(BSON.serialize({ type, data }));
 	}
 
 	broadcast(type: number, data: Record<string, unknown>) {
@@ -67,7 +70,14 @@ class ServerPlayer implements ServerPlayerData {
 	rawmsg(msg: WebSocket.RawData) {
 		let type, data;
 		try {
-			[type, data] = JSON.parse(msg.toString());
+			const buffer = Buffer.isBuffer(msg)
+				? msg
+				: Array.isArray(msg)
+					? Buffer.concat(msg)
+					: Buffer.from(msg);
+			const res = BSON.deserialize(buffer);
+			type = res.type as MSG_TYPE;
+			data = res.data;
 		} catch {
 			this.ws.close(1007, "Invalid JSON");
 			return;
@@ -88,8 +98,8 @@ class ServerPlayer implements ServerPlayerData {
 		for (let i = 1; i < 100; ++i) {
 			this.name = `Plank #${i}`;
 			if (!players.values().find((p) => p.name === this.name)) break;
-        }
-        nextHue = (nextHue + 10 + Math.random() * 200) % 360;
+		}
+		nextHue = (nextHue + 10 + Math.random() * 200) % 360;
 
 		this.ws = ws;
 		this.id = id;
@@ -107,9 +117,14 @@ class ServerPlayer implements ServerPlayerData {
 		players.set(this.id, this);
 		console.log(`Connected ${this.id}`);
 
-		this.broadcast(TYPES.JOIN, { id: this.id, name: this.name, hue: this.hue });
-		this.send(TYPES.INIT, {
+		this.broadcast(MSG_TYPE.JOIN, { id: this.id, name: this.name, hue: this.hue });
+		this.send(MSG_TYPE.INIT, {
 			id: this.id,
+			world: {
+				w: world.width,
+				h: world.height,
+				d: world.data,
+			},
 			updates: Array.from(
 				players.entries().map(([id, playerData]) => ({
 					id,
@@ -131,11 +146,11 @@ class ServerPlayer implements ServerPlayerData {
 		players.delete(this.id);
 		console.log(`Disconnected ${this.id}`);
 
-		this.broadcast(TYPES.LEAVE, { id: this.id });
+		this.broadcast(MSG_TYPE.LEAVE, { id: this.id });
 	}
 
 	msg(type: number, data: Record<string, unknown>) {
-		if (type === TYPES.UPDATE) {
+		if (type === MSG_TYPE.UPDATE) {
 			let different = false;
 			const prop = (k: keyof ServerPlayerData, f?: (v: number) => number) => {
 				if (data[k] === undefined) return undefined;
@@ -156,10 +171,10 @@ class ServerPlayer implements ServerPlayerData {
 			prop("psa", (v) => clamp(v, 0, PLAYER_STEP_MS * 2));
 			// TODO batch together updates
 			sendUpdates();
-		} else if (type === TYPES.CHAT) {
+		} else if (type === MSG_TYPE.CHAT) {
 			const msg = (data.msg as string | undefined)?.slice(0, MAX_CHAT_LENGTH);
 			if (!msg) return;
-			this.broadcast(TYPES.CHAT, { id: this.id, msg });
+			this.broadcast(MSG_TYPE.CHAT, { id: this.id, msg });
 		}
 	}
 }

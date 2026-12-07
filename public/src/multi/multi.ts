@@ -1,6 +1,8 @@
+import { BSON } from "bson";
 import { addChatMessage, addSystemMessage } from "../chat.ts";
 import { Player } from "../player.ts";
-import { PLAYER_DEFAULT_COLOR, TYPES } from "./constants.ts";
+import { World } from "../world.ts";
+import { MSG_TYPE, PLAYER_DEFAULT_COLOR } from "./constants.ts";
 import { type ServerPlayerData, type ServerUpdateData } from "./types.ts";
 
 const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
@@ -9,23 +11,24 @@ const lastUpdate: Partial<ServerPlayerData> = {};
 
 function send(type: number, data: Record<string, unknown>) {
 	if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return false;
-	multi.ws.send(JSON.stringify([type, data]));
+	multi.ws.send(BSON.serialize({ type, data }));
 }
 
 function onopen() {
-    console.log("Connected");
+	console.log("Connected");
 }
 
 function onclose(event: { error: Event } | CloseEvent) {
-	if ("error" in event) {
-		console.error("WS Disconnected: ", event.error);
-	} else {
-		console.error("WS Disconnected: ", ...[event.code, event.reason, event.wasClean && "(unclean)"].filter(i => i));
-	}
+	if ("error" in event) console.error("WS Disconnected: ", event.error);
+	else
+		console.error(
+			"WS Disconnected: ",
+			...[event.code, event.reason, event.wasClean && "(unclean)"].filter((i) => i),
+		);
 	multi.players.clear();
-    multi.players.set(multi.id, multi.me);
-    addSystemMessage("Disconnected, see dev console");
-    addSystemMessage("Reconnecting in 5 seconds");
+	multi.players.set(multi.id, multi.me);
+	addSystemMessage("Disconnected, see dev console");
+	addSystemMessage("Reconnecting in 5 seconds");
 	window.setTimeout(multi.connect, 5000);
 }
 
@@ -41,36 +44,44 @@ function applyUpdate(updates: ServerUpdateData[]) {
 function onmessage(event: MessageEvent<any>) {
 	let type, data;
 	try {
-		[type, data] = JSON.parse(event.data);
-    } catch (e) {
-        console.error(e);
-        addSystemMessage("Failed to parse sever message, see dev console");
+		const res = BSON.deserialize(event.data, {
+			promoteBuffers: true,
+		});
+		type = res.type as MSG_TYPE;
+		data = res.data;
+	} catch (e) {
+		console.error(e);
+		addSystemMessage("Failed to parse sever message, see dev console");
 		return;
 	}
-	if (type === TYPES.INIT) {
+	console.log(data);
+	if (type === MSG_TYPE.INIT) {
 		multi.id = data.id;
 		multi.players.clear();
-        applyUpdate(data.updates);
-        if (multi.players.size <= 1)
-            addSystemMessage(`You are the only one online`);
-        else
-            addSystemMessage(`There are ${multi.players.size} people online`);
-	} else if (type === TYPES.UPDATE) {
+		multi.world = new World(data.world.w, data.world.h, data.world.d);
 		applyUpdate(data.updates);
-	} else if (type === TYPES.JOIN) {
+		if (multi.players.size <= 1) addSystemMessage(`You are the only one online`);
+		else addSystemMessage(`There are ${multi.players.size} people online`);
+	} else if (type === MSG_TYPE.UPDATE) {
+		applyUpdate(data.updates);
+	} else if (type === MSG_TYPE.JOIN) {
 		const player = multi.players.getOrInsertComputed(data.id, () =>
 			data.id === multi.id ? multi.me : new Player(),
 		);
 		player.name = data.name;
-        player.hue = data.hue;
+		player.hue = data.hue;
 		addSystemMessage("Welcome, ", { color: player.chatColor, text: player.name }, "!");
-    } else if (type === TYPES.LEAVE) {
-        const player = multi.players.get(data.id);
-        if (!player) return;
-        addSystemMessage("Bye bye, ", { color: player.chatColor, text: player.name }, "...");
-        multi.players.delete(data.id);
-	} else if (type === TYPES.CHAT) {
-        const player = multi.players.get(data.id) ?? { chatColor: PLAYER_DEFAULT_COLOR, name: `<${data.id}>`, speak: () => { } };
+	} else if (type === MSG_TYPE.LEAVE) {
+		const player = multi.players.get(data.id);
+		if (!player) return;
+		addSystemMessage("Bye bye, ", { color: player.chatColor, text: player.name }, "...");
+		multi.players.delete(data.id);
+	} else if (type === MSG_TYPE.CHAT) {
+		const player = multi.players.get(data.id) ?? {
+			chatColor: PLAYER_DEFAULT_COLOR,
+			name: `<${data.id}>`,
+			speak: () => {},
+		};
 		player.speak(data.msg);
 		addChatMessage(player.name, player.chatColor, data.msg);
 	}
@@ -80,9 +91,11 @@ const multi = {
 	ws: undefined as WebSocket | undefined,
 	id: 0,
 	me: new Player(),
+	world: new World(512, 512),
 	players: new Map() as Map<number, Player>,
 	connect: () => {
 		multi.ws = new WebSocket(`${protocol}//${document.location.host}/ws`);
+		multi.ws.binaryType = "arraybuffer";
 		multi.ws.onopen = onopen;
 		multi.ws.onmessage = onmessage;
 		multi.ws.onerror = (error) => onclose({ error });
@@ -104,13 +117,13 @@ const multi = {
 		prop("ud");
 		if (!different) return;
 		prop("psa");
-		send(TYPES.UPDATE, update);
+		send(MSG_TYPE.UPDATE, update);
 	},
-    chat: (msg: string) => {
-        multi.me.speak(msg);
+	chat: (msg: string) => {
+		multi.me.speak(msg);
 		addChatMessage(multi.me.name, multi.me.chatColor, msg);
 		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return;
-		send(TYPES.CHAT, { msg });
+		send(MSG_TYPE.CHAT, { msg });
 	},
 };
 

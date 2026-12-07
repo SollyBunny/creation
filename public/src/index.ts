@@ -4,10 +4,9 @@ import "./map-polyfill.ts";
 import { wrap, wrappedDelta } from "./math.ts";
 import multi from "./multi/multi.ts";
 import { PoofSystem } from "./render/poof.ts";
-import { drawSpeech } from "./render/speech.ts";
 import { renderWorld } from "./render/world.ts";
 import { ZapSystem } from "./render/zap.ts";
-import { BLOCK_SIZE, Blocks, makeInitialWorld } from "./world.ts";
+import { BLOCK_SIZE, Blocks } from "./world.ts";
 
 multi.connect();
 
@@ -28,10 +27,6 @@ if (!gl) alert("Failed to create webgl2 context");
 // Game coordinates are in blocks. BLOCK_SIZE converts them to screen pixels.
 const camera = { x: 0, y: 0 };
 
-function createWorld() {
-	return makeInitialWorld(256, 256);
-}
-
 // The original client applied one authoritative tile step every 250 ms while
 // rendering at 30 fps. Keep the same cadence for the local simulation.
 const STEP_MS = 250;
@@ -47,8 +42,8 @@ function snapCamera(value: number) {
 /** World-block position to screen pixels. */
 function toScreen(x: number, y: number) {
 	return {
-		x: can.width / 2 + wrappedDelta(x - camera.x, world.width) * BLOCK_SIZE,
-		y: can.height / 2 + wrappedDelta(y - camera.y, world.width) * BLOCK_SIZE,
+		x: can.width / 2 + wrappedDelta(x - camera.x, multi.world.width) * BLOCK_SIZE,
+		y: can.height / 2 + wrappedDelta(y - camera.y, multi.world.width) * BLOCK_SIZE,
 	};
 }
 
@@ -63,7 +58,7 @@ const poofs = new PoofSystem();
 const zaps = new ZapSystem();
 
 resize();
-let world = createWorld();
+
 window.addEventListener("resize", resize);
 
 // Block palette: the selected button is outlined in the name-text colour.
@@ -91,10 +86,10 @@ window.addEventListener("keydown", (event) => {
 });
 
 function putCell(x: number, y: number, block: number) {
-	x = wrap(x, world.width);
-	y = wrap(y, world.height);
-	if (world.get(x, y) === block) return;
-	world.place(x, y, block);
+	x = wrap(x, multi.world.width);
+	y = wrap(y, multi.world.height);
+	if (multi.world.get(x, y) === block) return;
+	multi.world.place(x, y, block);
 	poofs.spawn(x, y);
 	zaps.spawn(x, y);
 }
@@ -102,8 +97,8 @@ function putCell(x: number, y: number, block: number) {
 /** Bresenham between two wrapped cells. The delta takes the short way around
  * the looping world, and every visited cell is wrapped before placement. */
 function paintLine(x0: number, y0: number, dx: number, dy: number, block: number) {
-	dx = wrappedDelta(dx, world.width);
-	dy = wrappedDelta(dy, world.height);
+	dx = wrappedDelta(dx, multi.world.width);
+	dy = wrappedDelta(dy, multi.world.height);
 
 	const sx = Math.sign(dx),
 		sy = Math.sign(dy);
@@ -205,7 +200,7 @@ function frame() {
 	stepAccumulator += delta;
 	while (stepAccumulator >= STEP_MS) {
 		const deltaStepStart = performance.now();
-		world.step();
+		multi.world.step();
 		stepAccumulator -= STEP_MS;
 		frameTiming.deltaStep = performance.now() - deltaStepStart;
 	}
@@ -218,7 +213,7 @@ function frame() {
 	multi.me.lr =
 		Number(keys.has("d") || keys.has("arrowright")) -
 		Number(keys.has("a") || keys.has("arrowleft"));
-	for (const player of multi.players.values()) player.update(delta, world);
+	for (const player of multi.players.values()) player.update(delta, multi.world);
 	multi.update();
 
 	poofs.update(delta);
@@ -234,23 +229,23 @@ function frame() {
 	frameTiming.deltaUpdate = performance.now() - deltaUpdateStart;
 
 	const deltaRenderGlStart = performance.now();
-	renderWorld(gl, world, camera.x, camera.y, 1);
+	renderWorld(gl, multi.world, camera.x, camera.y, 1);
 	frameTiming.deltaRenderGl = performance.now() - deltaRenderGlStart;
 
 	const deltaRenderStart = performance.now();
 
 	ctx.clearRect(0, 0, can.width, can.height);
 
-    for (const player of multi.players.values()) {
-        if (player === multi.me) continue;
+	for (const player of multi.players.values()) {
+		if (player === multi.me) continue;
 		player.render(ctx, toScreen(player.x, player.y));
-    }
-    multi.me.render(ctx, toScreen(multi.me.x, multi.me.y));
+	}
+	multi.me.render(ctx, toScreen(multi.me.x, multi.me.y));
 
-    for (const player of multi.players.values()) {
-        if (player === multi.me) continue;
+	for (const player of multi.players.values()) {
+		if (player === multi.me) continue;
 		player.renderSpeech(ctx, toScreen(player.x, player.y));
-    }
+	}
 	multi.me.renderSpeech(ctx, toScreen(multi.me.x, multi.me.y));
 
 	poofs.draw(ctx, toScreen);

@@ -180,8 +180,8 @@ export function drawSpeech(
 	flipped: boolean,
 	color = SPEECH.color,
 ) {
-    x = Math.floor(x);
-    y = Math.floor(y);
+	x = Math.floor(x);
+	y = Math.floor(y);
 
 	ctx.save();
 	ctx.translate(x, y + SPEECH.anchorY);
@@ -206,7 +206,7 @@ export function drawSpeech(
 	ctx.textAlign = "left";
 	ctx.textBaseline = "top";
 	for (let i = 0; i < layout.lines.length; i++) {
-		ctx.fillText(layout.lines[i], layout.textX, layout.textY + (i * SPEECH.lineHeight));
+		ctx.fillText(layout.lines[i], layout.textX, layout.textY + i * SPEECH.lineHeight);
 	}
 
 	ctx.restore();

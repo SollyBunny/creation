@@ -128,11 +128,13 @@ export class World {
 	// Scratch for the security flood (§!1§ appends to the work vector).
 	work: number[] = [];
 
-	constructor(width: number, height: number) {
+	constructor(width: number, height: number, data?: Uint8Array) {
 		this.width = width;
 		this.height = height;
-		this.data = new Uint8Array(this.width * this.height);
+		this.data = data ?? new Uint8Array(this.width * this.height);
 		this.queued = new Uint8Array(width * height);
+		if (!data)
+			for (let x = -4; x < 4; x++) this.place(this.wrapX(x), this.wrapY(10), Blocks.PLASMA);
 	}
 
 	index(x: number, y: number) {
@@ -534,22 +536,4 @@ export class World {
 			}
 		}
 	}
-}
-
-function hash(x: number, y: number) {
-	let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0;
-	h = Math.imul(h ^ (h >>> 13), 1274126177);
-	return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-/** The starting scene: empty space with one plasma platform, eight blocks
- * wide and one block thick, directly under the player's spawn. Plasma is the
- * original's anchor material, so the platform is stable under the tile sim. */
-export function makeInitialWorld(width: number, height: number, spawnX = 0, spawnY = 16) {
-	const world = new World(width, height);
-	const platformY = spawnY + 1;
-	for (let x = spawnX - 4; x < spawnX + 4; x++) {
-		world.place(world.wrapX(x), platformY, Blocks.PLASMA);
-	}
-	return world;
 }
