@@ -142,7 +142,7 @@ class ServerPlayer implements ServerPlayerData {
 					lr: playerData.lr,
 					psa: playerData.psa,
 				})),
-			) satisfies ServerUpdateData[],
+			),
 		});
 	}
 
@@ -155,24 +155,27 @@ class ServerPlayer implements ServerPlayerData {
 
 	msg({ type, data }: ClientMsg) {
 		if (type === MsgType.UPDATE) {
-			let different = false;
-			const prop = (k: keyof ServerPlayerData, f?: (v: number) => number) => {
-				if (data[k] === undefined) return undefined;
-				let v = Number(data[k]);
-				if (!isFinite(v)) return undefined;
-				if (v !== this[k]) different = true;
-				v = f ? f(v) : v;
-				this.update ??= {};
-				this.update[k] = v;
-			};
-			prop("x");
-			prop("y");
-			prop("xv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
-			prop("yv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
-			prop("lr", (v) => clamp(Math.floor(v), -1, 1));
-			prop("ud", (v) => clamp(Math.floor(v), -1, 1));
-			if (!different) return;
-			prop("psa", (v) => clamp(v, 0, PLAYER_STEP_MS * 2));
+            if ((["x", "y", "xv", "yv", "lr", "ud"] as const).find(k => this[k] !== data[k])) {
+                this.update ??= {};
+                const prop = (k: keyof ServerPlayerData, f?: (v: number) => number) => {
+                    if (data[k] === undefined) return;
+                    let v = Number(data[k]);
+                    if (!isFinite(v)) return;
+                    v = f ? f(v) : v;
+                    this.update![k] = v;
+                };
+                prop("x");
+    			prop("y");
+    			prop("xv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
+    			prop("yv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
+    			prop("lr", (v) => clamp(Math.floor(v), -1, 1));
+    			prop("ud", (v) => clamp(Math.floor(v), -1, 1));
+    			prop("psa", (v) => clamp(v, 0, PLAYER_STEP_MS * 2));
+            }
+            if (data.blocks) {
+                for (const [x, y, block] of data.blocks)
+                    world.place(x, y, block);
+            }
 			// TODO batch together updates
 			sendUpdates();
 		} else if (type === MsgType.CHAT) {

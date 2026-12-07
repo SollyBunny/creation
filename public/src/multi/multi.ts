@@ -3,7 +3,7 @@ import { addChatMessage, addSystemMessage } from "../chat.ts";
 import { Player } from "../player.ts";
 import { World } from "../world.ts";
 import {
-	MsgClientMap,
+	type ClientMsgMap,
 	MsgType,
 	PLAYER_DEFAULT_COLOR,
 	ServerMsg,
@@ -15,7 +15,7 @@ const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
 
 const lastUpdate: Partial<ServerPlayerData> = {};
 
-function send<T extends keyof MsgClientMap>(type: T, data: MsgClientMap[T]) {
+function send<T extends keyof ClientMsgMap>(type: T, data: ClientMsgMap[T]) {
 	if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return false;
 	multi.ws.send(BSON.serialize({ t: type, d: data }, { ignoreUndefined: true }));
 	return true;
@@ -96,6 +96,8 @@ function onrawmessage(event: MessageEvent<any>) {
 	}
 }
 
+const pendingBlocks: [number, number, number][] = [];
+
 const multi = {
 	ws: undefined as WebSocket | undefined,
 	id: 0,
@@ -109,24 +111,27 @@ const multi = {
 		multi.ws.onmessage = onrawmessage;
 		multi.ws.onerror = (error) => onclose({ error });
 		multi.ws.onclose = onclose;
+    },
+    place: (x: number, y: number, block: number) => {
+        multi.world.place(x, y, block);
+        pendingBlocks.push([ x, y, block ]);
 	},
-	update: () => {
-		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return false;
-		const update: Partial<ServerPlayerData> = {};
-		let different = false;
-		function prop(key: keyof ServerPlayerData) {
-			if (multi.me[key] !== lastUpdate[key]) different = true;
-			update[key] = lastUpdate[key] = multi.me[key];
-		}
-		prop("x");
-		prop("y");
-		prop("xv");
-		prop("yv");
-		prop("lr");
-		prop("ud");
-		if (!different) return;
-		prop("psa");
-		send(MsgType.UPDATE, update);
+    update: () => {
+        if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return false;
+        const update: ClientMsgMap[MsgType.UPDATE] = {};
+        let different = false;
+        if ((["x", "y", "xv", "yv", "lr", "ud"] as const).find(k => multi.me[k] !== lastUpdate[k])) {
+            for (const k of ["x", "y", "xv", "yv", "lr", "ud", "psa"] as const)
+                update[k] = multi.me[k];
+            different = true;
+        }
+        if (pendingBlocks.length > 0) {
+            update.blocks = pendingBlocks;
+            different = true;
+        }
+        if (different)
+            send(MsgType.UPDATE, update);
+        pendingBlocks.length = 0;
 	},
 	chat: (msg: string) => {
 		multi.me.speak(msg);

@@ -91,7 +91,7 @@ function putCell(x: number, y: number, block: number) {
 	x = wrap(x, multi.world.width);
 	y = wrap(y, multi.world.height);
 	if (multi.world.get(x, y) === block) return;
-	multi.world.place(x, y, block);
+	multi.place(x, y, block);
 	poofs.spawn(x, y);
 	zaps.spawn(x, y);
 }

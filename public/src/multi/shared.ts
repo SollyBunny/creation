@@ -1,3 +1,5 @@
+import { Vec2 } from "../types";
+
 export const PLAYER_STEP_MS = 5;
 export const PLAYER_MAX_SPEED = 0.49;
 export const PLAYER_DEFAULT_COLOR = "#990066";
@@ -28,8 +30,10 @@ export enum MsgType {
 }
 
 // Messages the client sends
-export interface MsgClientMap {
-	[MsgType.UPDATE]: Partial<ServerPlayerData>;
+export interface ClientMsgMap {
+    [MsgType.UPDATE]: Partial<ServerPlayerData & {
+        blocks: [number, number, number][]
+    }>;
 	[MsgType.CHAT]: {
 		msg: string;
 	};
@@ -37,14 +41,14 @@ export interface MsgClientMap {
 
 // Messages the client sends
 export type ClientMsg = {
-	[T in keyof MsgClientMap]: {
+	[T in keyof ClientMsgMap]: {
 		type: T;
-		data: MsgClientMap[T];
+		data: ClientMsgMap[T];
 	};
-}[keyof MsgClientMap];
+}[keyof ClientMsgMap];
 
 // Messages the server sends
-export interface MsgServerMap {
+export interface ServerMsgMap {
 	[MsgType.INIT]: {
 		id: number;
 		world: {
@@ -73,8 +77,8 @@ export interface MsgServerMap {
 
 // Messages the server sends
 export type ServerMsg = {
-	[T in keyof MsgServerMap]: {
+	[T in keyof ServerMsgMap]: {
 		type: T;
-		data: MsgServerMap[T];
+		data: ServerMsgMap[T];
 	};
-}[keyof MsgServerMap];
+}[keyof ServerMsgMap];
