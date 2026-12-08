@@ -6,7 +6,7 @@ import { renderPlayer } from "./render/player.ts";
 import { drawSpeech, speechDuration } from "./render/speech.ts";
 import { ZapSystem } from "./render/zap.ts";
 import { ToScreen } from "./types.ts";
-import { BLOCK_SIZE, Collision, COLLISION_OF, type World } from "./world.ts";
+import { BLOCK_SIZE, type World } from "./world.ts";
 
 // Original physics from the v33 decomp, local-player class §;J§/§@$§.
 // The shipped AS is full of junk branches; `ffdec -deobfuscate max <swf> <out>`
@@ -38,6 +38,26 @@ const BODY_WIDTH = 3;
 const MAX_STEP = 0.25; // sweep in small steps so walls can't be tunnelled through
 const LIFT_RATE = 30; // blocks per second when rising out of a solid block
 const EPS = 1e-6;
+
+/** How each block interacts with the player's body. */
+enum Collision {
+	NONE, // pass straight through
+	SOLID, // blocks movement from every direction
+	PLATFORM, // pass through, but can be stood on from above
+	FLUID, // pass through, but slow falling
+}
+
+const COLLISION_OF = {
+	[Block.AIR]: Collision.NONE,
+	[Block.PLASMA]: Collision.SOLID,
+	[Block.DIRT]: Collision.SOLID,
+	[Block.STEEL]: Collision.PLATFORM,
+	[Block.WATER]: Collision.FLUID,
+	[Block.LAVA]: Collision.FLUID,
+	[Block.GRASS]: Collision.SOLID,
+	[Block.ROCK]: Collision.SOLID,
+	[Block.ELECTRICITY]: Collision.NONE,
+};
 
 export class Player {
 	// Synced by server

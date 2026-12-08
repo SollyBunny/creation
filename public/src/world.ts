@@ -72,26 +72,6 @@ function tileByte(block: Block, _x: number, _y: number) {
 	return MATTER_OF[block] === Matter.ANCHOR ? block | FLAG_SECURE : block;
 }
 
-/** How each block interacts with the player's body. */
-export enum Collision {
-	NONE, // pass straight through
-	SOLID, // blocks movement from every direction
-	PLATFORM, // pass through, but can be stood on from above
-	FLUID, // pass through, but slow falling
-}
-
-export const COLLISION_OF = {
-	[Block.AIR]: Collision.NONE,
-	[Block.PLASMA]: Collision.SOLID,
-	[Block.DIRT]: Collision.SOLID,
-	[Block.STEEL]: Collision.PLATFORM,
-	[Block.WATER]: Collision.FLUID,
-	[Block.LAVA]: Collision.FLUID,
-	[Block.GRASS]: Collision.SOLID,
-	[Block.ROCK]: Collision.SOLID,
-	[Block.ELECTRICITY]: Collision.NONE,
-};
-
 export class World {
 	width: number;
 	height: number;
@@ -215,8 +195,7 @@ export class World {
 		this.securityFlood(active);
 		// §-$§ takes a length snapshot; tiles appended during the flood are
 		// included, but the move pass never appends more.
-		const count = active.length;
-		for (let k = 0; k < count; k++) this.moveAt(active[k]);
+		for (let k = 0; k < active.length; k++) this.moveAt(active[k]);
 		this.processVacated();
 	}
 
