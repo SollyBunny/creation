@@ -103,6 +103,7 @@ body {
 	height: 20em;
 	display: flex;
 	flex-direction: column;
+	width: 60ch;
 }
 
 #chat-messages {
