@@ -26,6 +26,9 @@ function websocketPlugin(): Plugin {
 export default defineConfig({
 	root: "public",
 	plugins: [websocketPlugin()],
+	server: {
+		allowedHosts: true,
+	},
 	build: {
 		sourcemap: true,
 	},
