@@ -26,7 +26,7 @@ export type ServerPlayerData = {
 	psa: number;
 };
 
-export type ServerUpdateData = Partial<ServerPlayerData> & {
+export type ServerPlayerUpdate = Partial<ServerPlayerData> & {
 	id: number;
 	name?: string;
 	hue?: number;
@@ -70,10 +70,10 @@ export interface ServerMsgMap {
 			h: number;
 			d: Uint8Array;
 		};
-		updates: ServerUpdateData[];
+		updates: ServerPlayerUpdate[];
 	};
 	[MsgType.UPDATE]: Partial<{
-		updates: ServerUpdateData[];
+		updates: ServerPlayerUpdate[];
 		// id, x, y, block
 		blocks: number[];
 		step: boolean;

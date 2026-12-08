@@ -12,7 +12,7 @@ import {
 	ServerMsgMap,
 	WORLD_STEP_MS,
 	type ServerPlayerData,
-	type ServerUpdateData,
+	type ServerPlayerUpdate,
 } from "./public/src/multi/shared.ts";
 import { blockOf, World } from "./public/src/world.ts";
 
@@ -40,7 +40,7 @@ function frame() {
 		let updateEmpty = true;
 
 		{
-			const updates: ServerUpdateData[] = [];
+			const updates: ServerPlayerUpdate[] = [];
 			let updatesEmpty = true;
 			for (const other of players.values()) {
 				if (other === player) continue;
@@ -100,7 +100,7 @@ class ServerPlayer implements ServerPlayerData {
 	lr = 0;
 	ud = 0;
 	psa = 0;
-	update: Partial<ServerUpdateData> | undefined = undefined;
+	update: Partial<ServerPlayerUpdate> | undefined = undefined;
 
 	send<T extends keyof ServerMsgMap>(type: T, data: ServerMsgMap[T]) {
 		const msg = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });

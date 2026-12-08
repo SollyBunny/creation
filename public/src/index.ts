@@ -4,9 +4,10 @@ import "./map-polyfill.ts";
 import { wrap, wrappedDelta } from "./math.ts";
 import multi from "./multi/multi.ts";
 import { Block } from "./multi/shared.ts";
+import { type Player } from "./player.ts";
 import { PoofSystem } from "./render/poof.ts";
 import { renderWorld } from "./render/world.ts";
-import { ZapSystem } from "./render/zap.ts";
+
 import { BLOCK_SIZE } from "./world.ts";
 
 multi.connect();
@@ -56,7 +57,6 @@ function resize() {
 }
 
 const poofs = new PoofSystem();
-const zaps = new ZapSystem();
 
 resize();
 
@@ -86,13 +86,17 @@ window.addEventListener("keydown", (event) => {
 	}
 });
 
-function putCell(x: number, y: number, block: number) {
+export function placeBlock(player: Player | undefined, x: number, y: number, block: number) {
+	multi.world.place(x, y, block);
+	poofs.spawn(x, y);
+	player?.zaps.spawn(x, y);
+}
+
+function localPlaceBlock(x: number, y: number, block: Block) {
 	x = wrap(x, multi.world.width);
 	y = wrap(y, multi.world.height);
 	if (multi.world.get(x, y) === block) return;
 	multi.place(x, y, block);
-	poofs.spawn(x, y);
-	zaps.spawn(x, y);
 }
 
 /** Bresenham between two wrapped cells. The delta takes the short way around
@@ -101,16 +105,16 @@ function paintLine(x0: number, y0: number, dx: number, dy: number, block: number
 	dx = wrappedDelta(dx, multi.world.width);
 	dy = wrappedDelta(dy, multi.world.height);
 
-	const sx = Math.sign(dx),
-		sy = Math.sign(dy);
-	const adx = Math.abs(dx),
-		ady = Math.abs(dy);
-	let x = x0,
-		y = y0;
+	const sx = Math.sign(dx);
+	const sy = Math.sign(dy);
+	const adx = Math.abs(dx);
+	const ady = Math.abs(dy);
+	let x = x0;
+	let y = y0;
 	let err = adx - ady;
 	const steps = Math.max(adx, ady);
 	for (let i = 0; i <= steps; i++) {
-		putCell(x, y, block);
+		localPlaceBlock(x, y, block);
 		if (x === x0 + dx && y === y0 + dy) break;
 		const e2 = 2 * err;
 		if (e2 > -ady) {
@@ -143,7 +147,7 @@ function paintAtScreen(sx: number, sy: number) {
 			paintBlock,
 		);
 	} else {
-		putCell(x, y, paintBlock);
+		localPlaceBlock(x, y, paintBlock);
 	}
 	lastPaintCell = { x, y };
 }
@@ -210,7 +214,6 @@ function frame() {
 	multi.update(dt);
 
 	poofs.update(dt);
-	zaps.update(dt);
 	camera.x = snapCamera(multi.me.x);
 	camera.y = snapCamera(multi.me.y - multi.me.height / 2);
 
@@ -229,20 +232,19 @@ function frame() {
 
 	ctx.clearRect(0, 0, can.width, can.height);
 
-	for (const player of multi.players.values()) {
-		if (player === multi.me) continue;
-		player.render(ctx, toScreen(player.x, player.y));
+	function renderLayer(render: (player: Player) => void) {
+		for (const player of multi.players.values()) {
+			if (player === multi.me) continue;
+			render(player);
+		}
+		render(multi.me);
 	}
-	multi.me.render(ctx, toScreen(multi.me.x, multi.me.y));
 
-	for (const player of multi.players.values()) {
-		if (player === multi.me) continue;
-		player.renderSpeech(ctx, toScreen(player.x, player.y));
-	}
-	multi.me.renderSpeech(ctx, toScreen(multi.me.x, multi.me.y));
+	renderLayer((player) => player.render(ctx, toScreen));
+	renderLayer((player) => player.renderSpeech(ctx, toScreen));
+	renderLayer((player) => player.renderName(ctx, toScreen));
 
 	poofs.draw(ctx, toScreen);
-	zaps.draw(ctx, multi.me, toScreen);
 
 	const fps = (value: number) => (isFinite(value) ? value.toFixed(2) : "--");
 

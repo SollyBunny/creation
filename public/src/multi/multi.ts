@@ -1,5 +1,6 @@
 import { BSON } from "bson";
 import { addChatMessage, addSystemMessage } from "../chat.ts";
+import { placeBlock } from "../index.ts";
 import { Player } from "../player.ts";
 import { World } from "../world.ts";
 import {
@@ -8,13 +9,15 @@ import {
 	PLAYER_DEFAULT_COLOR,
 	ServerMsg,
 	type ServerPlayerData,
-	type ServerUpdateData,
+	type ServerPlayerUpdate,
 	WORLD_STEP_MS,
 } from "./shared.ts";
 
 const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
 
 const lastUpdate: Partial<ServerPlayerData> = {};
+// x, y, block
+const pendingPlacements: number[] = [];
 // Used when offline
 let worldStepAccumulator = 0;
 
@@ -25,6 +28,7 @@ function send<T extends keyof ClientMsgMap>(type: T, data: ClientMsgMap[T]) {
 }
 
 function onopen() {
+	pendingPlacements.length === 0;
 	console.log("Connected");
 }
 
@@ -42,7 +46,7 @@ function onclose(event: { error: Event } | CloseEvent) {
 	window.setTimeout(multi.connect, 5000);
 }
 
-function applyUpdate(updates: ServerUpdateData[]) {
+function applyUpdate(updates: ServerPlayerUpdate[]) {
 	for (const update of updates) {
 		const player = multi.players.getOrInsertComputed(update.id, () =>
 			update.id === multi.id ? multi.me : new Player(),
@@ -69,7 +73,7 @@ function onmessage({ type, data }: ServerMsg) {
 				const x = b[i++];
 				const y = b[i++];
 				const block = b[i++];
-				multi.world.place(x, y, block);
+				placeBlock(player, x, y, block);
 			}
 		}
 		if (data.step) {
@@ -113,9 +117,6 @@ function onrawmessage(event: MessageEvent<any>) {
 		return;
 	}
 }
-
-// x, y, block
-const pendingPlacements: number[] = [];
 
 const multi = {
 	ws: undefined as WebSocket | undefined,
