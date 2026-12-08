@@ -1,9 +1,20 @@
-import { Vec2 } from "../types";
-
 export const PLAYER_STEP_MS = 5;
+export const WORLD_STEP_MS = 250;
 export const PLAYER_MAX_SPEED = 0.49;
 export const PLAYER_DEFAULT_COLOR = "#990066";
 export const MAX_CHAT_LENGTH = 128;
+
+export enum Block {
+	AIR,
+	PLASMA,
+	DIRT,
+	STEEL,
+	WATER,
+	LAVA,
+	GRASS,
+	ROCK,
+	ELECTRICITY,
+}
 
 export type ServerPlayerData = {
 	x: number;
@@ -31,9 +42,12 @@ export enum MsgType {
 
 // Messages the client sends
 export interface ClientMsgMap {
-    [MsgType.UPDATE]: Partial<ServerPlayerData & {
-        blocks: [number, number, number][]
-    }>;
+	[MsgType.UPDATE]: Partial<
+		ServerPlayerData & {
+			// x, y, block
+			blocks: number[];
+		}
+	>;
 	[MsgType.CHAT]: {
 		msg: string;
 	};
@@ -58,9 +72,12 @@ export interface ServerMsgMap {
 		};
 		updates: ServerUpdateData[];
 	};
-	[MsgType.UPDATE]: {
+	[MsgType.UPDATE]: Partial<{
 		updates: ServerUpdateData[];
-	};
+		// id, x, y, block
+		blocks: number[];
+		step: boolean;
+	}>;
 	[MsgType.JOIN]: {
 		id: number;
 		name: string;

@@ -1,4 +1,5 @@
-import { BLOCK_SIZE, Blocks, type World } from "../world.ts";
+import { Block } from "../multi/shared.ts";
+import { BLOCK_SIZE, type World } from "../world.ts";
 
 // Every material image is a 200x200 atlas of 10x10 px blocks (20 per side).
 const TILE_PX = 10;
@@ -7,17 +8,17 @@ const ATLAS_PX = TILE_PX * TILES_PER_SIDE;
 
 // Block ids match `Blocks`; layer = id - 1 in the texture array.
 const MATERIALS = {
-	[Blocks.PLASMA]: "assets/materials/plasma.jpg",
-	[Blocks.DIRT]: "assets/materials/dirt.jpg",
-	[Blocks.STEEL]: "assets/materials/steel.jpg",
-	[Blocks.WATER]: "assets/materials/water.png",
-	[Blocks.LAVA]: "assets/materials/lava.jpg",
-	[Blocks.GRASS]: "assets/materials/grass.jpg",
-	[Blocks.ROCK]: "assets/materials/rock.jpg",
-	[Blocks.ELECTRICITY]: "assets/materials/electricity.jpg",
+	[Block.PLASMA]: "assets/materials/plasma.jpg",
+	[Block.DIRT]: "assets/materials/dirt.jpg",
+	[Block.STEEL]: "assets/materials/steel.jpg",
+	[Block.WATER]: "assets/materials/water.png",
+	[Block.LAVA]: "assets/materials/lava.jpg",
+	[Block.GRASS]: "assets/materials/grass.jpg",
+	[Block.ROCK]: "assets/materials/rock.jpg",
+	[Block.ELECTRICITY]: "assets/materials/electricity.jpg",
 };
 const SKY_URL = "assets/materials/sky.jpg";
-const LAYER_COUNT = Object.keys(Blocks).length;
+const LAYER_COUNT = Object.keys(MATERIALS).length;
 
 const VERTEX_SHADER = `#version 300 es
 in vec2 a_position;
@@ -196,7 +197,7 @@ function createState(gl: WebGL2RenderingContext) {
 		},
 	};
 
-	const ids = Array.from({ length: LAYER_COUNT }, (_, i) => i + 1);
+	const ids = Array.from({ length: LAYER_COUNT }, (_, i) => i + 1) as Exclude<Block, Block.AIR>[];
 	Promise.all([loadImage(SKY_URL), ...ids.map((id) => loadImage(MATERIALS[id]))])
 		.then(([skyImage, ...materialImages]) => {
 			gl.bindTexture(gl.TEXTURE_2D_ARRAY, materialTex);

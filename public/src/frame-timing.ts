@@ -4,7 +4,6 @@ export const frameTiming = {} as {
 	deltaRender: number;
 	deltaRenderGl: number;
 	deltaUpdate: number;
-	deltaStep: number;
 	windowLastReset: number;
 	windowFrames: number;
 	windowMaxDelta: number;

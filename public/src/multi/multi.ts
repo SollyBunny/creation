@@ -9,11 +9,14 @@ import {
 	ServerMsg,
 	type ServerPlayerData,
 	type ServerUpdateData,
+	WORLD_STEP_MS,
 } from "./shared.ts";
 
 const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
 
 const lastUpdate: Partial<ServerPlayerData> = {};
+// Used when offline
+let worldStepAccumulator = 0;
 
 function send<T extends keyof ClientMsgMap>(type: T, data: ClientMsgMap[T]) {
 	if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return false;
@@ -49,6 +52,7 @@ function applyUpdate(updates: ServerUpdateData[]) {
 }
 
 function onmessage({ type, data }: ServerMsg) {
+	console.log(type, JSON.stringify(data));
 	if (type === MsgType.INIT) {
 		multi.id = data.id;
 		multi.players.clear();
@@ -57,7 +61,21 @@ function onmessage({ type, data }: ServerMsg) {
 		if (multi.players.size <= 1) addSystemMessage(`You are the only one online`);
 		else addSystemMessage(`There are ${multi.players.size} people online`);
 	} else if (type === MsgType.UPDATE) {
-		applyUpdate(data.updates);
+		if (data.updates) applyUpdate(data.updates);
+		if (data.blocks) {
+			const b = data.blocks;
+			for (let i = 0; i < b.length /* empty */;) {
+				const player = multi.players.get(b[i++]);
+				const x = b[i++];
+				const y = b[i++];
+				const block = b[i++];
+				multi.world.place(x, y, block);
+			}
+		}
+		if (data.step) {
+			worldStepAccumulator = 0;
+			multi.world.step();
+		}
 	} else if (type === MsgType.JOIN) {
 		const player = multi.players.getOrInsertComputed(data.id, () =>
 			data.id === multi.id ? multi.me : new Player(),
@@ -83,9 +101,9 @@ function onmessage({ type, data }: ServerMsg) {
 
 function onrawmessage(event: MessageEvent<any>) {
 	try {
-        const res = BSON.deserialize(event.data, {
-            promoteBuffers: true,
-        });
+		const res = BSON.deserialize(event.data, {
+			promoteBuffers: true,
+		});
 		const type = res.t;
 		const data = res.d;
 		onmessage({ type, data } as ServerMsg);
@@ -96,7 +114,8 @@ function onrawmessage(event: MessageEvent<any>) {
 	}
 }
 
-const pendingBlocks: [number, number, number][] = [];
+// x, y, block
+const pendingPlacements: number[] = [];
 
 const multi = {
 	ws: undefined as WebSocket | undefined,
@@ -111,27 +130,35 @@ const multi = {
 		multi.ws.onmessage = onrawmessage;
 		multi.ws.onerror = (error) => onclose({ error });
 		multi.ws.onclose = onclose;
-    },
-    place: (x: number, y: number, block: number) => {
-        multi.world.place(x, y, block);
-        pendingBlocks.push([ x, y, block ]);
 	},
-    update: () => {
-        if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return false;
-        const update: ClientMsgMap[MsgType.UPDATE] = {};
-        let different = false;
-        if ((["x", "y", "xv", "yv", "lr", "ud"] as const).find(k => multi.me[k] !== lastUpdate[k])) {
-            for (const k of ["x", "y", "xv", "yv", "lr", "ud", "psa"] as const)
-                update[k] = multi.me[k];
-            different = true;
-        }
-        if (pendingBlocks.length > 0) {
-            update.blocks = pendingBlocks;
-            different = true;
-        }
-        if (different)
-            send(MsgType.UPDATE, update);
-        pendingBlocks.length = 0;
+	place: (x: number, y: number, block: number) => {
+		multi.world.place(x, y, block);
+		pendingPlacements.push(x, y, block);
+	},
+	update: (dt: number) => {
+		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) {
+			worldStepAccumulator += dt;
+			if (worldStepAccumulator >= WORLD_STEP_MS) {
+				multi.world.step();
+				worldStepAccumulator %= WORLD_STEP_MS;
+			}
+			return;
+		}
+		const update: ClientMsgMap[MsgType.UPDATE] = {};
+		let different = false;
+		if (
+			(["x", "y", "xv", "yv", "lr", "ud"] as const).find((k) => multi.me[k] !== lastUpdate[k])
+		) {
+			for (const k of ["x", "y", "xv", "yv", "lr", "ud", "psa"] as const)
+				update[k] = multi.me[k];
+			different = true;
+		}
+		if (pendingPlacements.length > 0) {
+			update.blocks = pendingPlacements;
+			different = true;
+		}
+		if (different) send(MsgType.UPDATE, update);
+		pendingPlacements.length = 0;
 	},
 	chat: (msg: string) => {
 		multi.me.speak(msg);

@@ -2,18 +2,19 @@
 
 import { BSON } from "bson";
 import { WebSocket, WebSocketServer } from "ws";
-import { clamp } from "./public/src/math.ts";
+import { clamp, wrap } from "./public/src/math.ts";
 import {
 	ClientMsg,
 	MAX_CHAT_LENGTH,
-	MsgServerMap,
 	MsgType,
 	PLAYER_MAX_SPEED,
 	PLAYER_STEP_MS,
+	ServerMsgMap,
+	WORLD_STEP_MS,
 	type ServerPlayerData,
 	type ServerUpdateData,
 } from "./public/src/multi/shared.ts";
-import { World } from "./public/src/world.ts";
+import { blockOf, World } from "./public/src/world.ts";
 
 export const wss = new WebSocketServer({
 	noServer: true,
@@ -21,26 +22,69 @@ export const wss = new WebSocketServer({
 
 const world = new World(256, 256);
 const players: Map<number, ServerPlayer> = new Map();
+// id, x, y, block
+const pendingPlacements: number[] = [];
+let worldStepAccumulator = 0;
+let frameLastTime = performance.now();
 
-function sendUpdates() {
+function frame() {
+	const now = performance.now();
+	const dt = now - frameLastTime;
+	frameLastTime = now;
+	worldStepAccumulator += dt;
+	const step = worldStepAccumulator >= WORLD_STEP_MS;
+	worldStepAccumulator %= WORLD_STEP_MS;
+
 	for (const player of players.values()) {
-		const updates: ServerUpdateData[] = [];
-		let updatesEmpty = true;
-		for (const other of players.values()) {
-			if (other === player) continue;
-			if (!other.update) continue;
-			updates.push({
-				id: other.id,
-				...other.update,
-			});
-			updatesEmpty = false;
+		const update: ServerMsgMap[MsgType.UPDATE] = {};
+		let updateEmpty = true;
+
+		{
+			const updates: ServerUpdateData[] = [];
+			let updatesEmpty = true;
+			for (const other of players.values()) {
+				if (other === player) continue;
+				if (!other.update) continue;
+				updates.push({
+					id: other.id,
+					...other.update,
+				});
+				updatesEmpty = false;
+			}
+			if (!updatesEmpty) {
+				update.updates = updates;
+				updateEmpty = false;
+			}
 		}
-		if (!updatesEmpty) player.send(MsgType.UPDATE, { updates });
+
+		if (pendingPlacements.length > 0) {
+			update.blocks = pendingPlacements;
+			updateEmpty = false;
+		}
+
+		if (step) {
+			update.step = true;
+			updateEmpty = false;
+		}
+
+		if (!updateEmpty) player.send(MsgType.UPDATE, update);
 	}
 	for (const player of players.values()) {
+		if (!player.update) continue;
+		Object.assign(player, player.update);
 		delete player.update;
 	}
+	for (let i = 0; i < pendingPlacements.length /* empty */;) {
+		const _id = pendingPlacements[i++];
+		const x = pendingPlacements[i++];
+		const y = pendingPlacements[i++];
+		const block = pendingPlacements[i++];
+		world.place(x, y, block);
+	}
+	pendingPlacements.length = 0;
+	if (step) world.step();
 }
+setInterval(frame, PLAYER_STEP_MS * 2);
 
 let nextHue = Math.floor(Math.random() * 360);
 
@@ -58,12 +102,12 @@ class ServerPlayer implements ServerPlayerData {
 	psa = 0;
 	update: Partial<ServerUpdateData> | undefined = undefined;
 
-	send<T extends keyof MsgServerMap>(type: T, data: MsgServerMap[T]) {
-        const msg = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
-        this.ws.send(msg);
+	send<T extends keyof ServerMsgMap>(type: T, data: ServerMsgMap[T]) {
+		const msg = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
+		this.ws.send(msg);
 	}
 
-	broadcast<T extends keyof MsgServerMap>(type: T, data: MsgServerMap[T]) {
+	broadcast<T extends keyof ServerMsgMap>(type: T, data: ServerMsgMap[T]) {
 		const msg = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
 		for (const player of players.values()) {
 			if (player === this) continue;
@@ -155,29 +199,47 @@ class ServerPlayer implements ServerPlayerData {
 
 	msg({ type, data }: ClientMsg) {
 		if (type === MsgType.UPDATE) {
-            if ((["x", "y", "xv", "yv", "lr", "ud"] as const).find(k => this[k] !== data[k])) {
-                this.update ??= {};
-                const prop = (k: keyof ServerPlayerData, f?: (v: number) => number) => {
-                    if (data[k] === undefined) return;
-                    let v = Number(data[k]);
-                    if (!isFinite(v)) return;
-                    v = f ? f(v) : v;
-                    this.update![k] = v;
-                };
-                prop("x");
-    			prop("y");
-    			prop("xv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
-    			prop("yv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
-    			prop("lr", (v) => clamp(Math.floor(v), -1, 1));
-    			prop("ud", (v) => clamp(Math.floor(v), -1, 1));
-    			prop("psa", (v) => clamp(v, 0, PLAYER_STEP_MS * 2));
-            }
-            if (data.blocks) {
-                for (const [x, y, block] of data.blocks)
-                    world.place(x, y, block);
-            }
-			// TODO batch together updates
-			sendUpdates();
+			if ((["x", "y", "xv", "yv", "lr", "ud"] as const).find((k) => this[k] !== data[k])) {
+				this.update ??= {};
+				let different = false;
+				const prop = (k: keyof ServerPlayerData, f?: (v: number) => number) => {
+					if (data[k] === undefined) return;
+					let v = Number(data[k]);
+					if (!isFinite(v)) return;
+					v = f ? f(v) : v;
+					if (v !== this[k]) different = true;
+					this.update![k] = v;
+				};
+				prop("x", (v) => wrap(v, world.width));
+				prop("y", (v) => wrap(v, world.height));
+				prop("xv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
+				prop("yv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
+				prop("lr", (v) => clamp(Math.floor(v), -1, 1));
+				prop("ud", (v) => clamp(Math.floor(v), -1, 1));
+				if (different) {
+					prop("psa", (v) => wrap(v, PLAYER_STEP_MS * 2));
+				} else {
+					delete this.update;
+				}
+			}
+			if (data.blocks) {
+				const b = data.blocks;
+				const normalize = (v: any, f?: (v: number) => number) => {
+					const n = Number(v);
+					if (!isFinite(n)) return undefined;
+					return f ? f(n) : n;
+				};
+				for (let i = 0; i < b.length /* empty */;) {
+					const x = normalize(b[i++], (v) => wrap(v, world.width));
+					const y = normalize(b[i++], (v) => wrap(v, world.height));
+					const block = normalize(b[i++], blockOf);
+					if (x === undefined || y === undefined || block === undefined) continue;
+					pendingPlacements.push(this.id);
+					pendingPlacements.push(x);
+					pendingPlacements.push(y);
+					pendingPlacements.push(block);
+				}
+			}
 		} else if (type === MsgType.CHAT) {
 			const msg = (data.msg as string | undefined)?.slice(0, MAX_CHAT_LENGTH);
 			if (!msg) return;

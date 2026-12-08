@@ -1,11 +1,11 @@
 // Player state, physics and input. All coordinates are in blocks.
 import { clamp, wrap } from "./math.ts";
-import { PLAYER_DEFAULT_COLOR, PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/shared.ts";
+import { Block, PLAYER_DEFAULT_COLOR, PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/shared.ts";
 import { FireSystem } from "./render/fire.ts";
 import { renderPlayer } from "./render/player.ts";
 import { drawSpeech, speechDuration } from "./render/speech.ts";
 import { type Vec2 } from "./types.ts";
-import { BLOCK_SIZE, Blocks, Collision, collisionOf, type World } from "./world.ts";
+import { BLOCK_SIZE, Collision, COLLISION_OF, type World } from "./world.ts";
 
 // Original physics from the v33 decomp, local-player class §;J§/§@$§.
 // The shipped AS is full of junk branches; `ffdec -deobfuscate max <swf> <out>`
@@ -87,16 +87,18 @@ export class Player {
 		}
 	}
 
-	isBlocking(type: number) {
-		return collisionOf(type) === Collision.SOLID;
+	isBlocking(block: Block) {
+		return COLLISION_OF[block] === Collision.SOLID;
 	}
 
-	isStandable(type: number) {
-		return this.isBlocking(type) || (collisionOf(type) === Collision.PLATFORM && this.ud >= 0);
+	isStandable(block: Block) {
+		return (
+			this.isBlocking(block) || (COLLISION_OF[block] === Collision.PLATFORM && this.ud >= 0)
+		);
 	}
 
-	isLiquid(type: number) {
-		return type === Blocks.WATER || type === Blocks.LAVA;
+	isLiquid(block: Block) {
+		return block === Block.WATER || block === Block.LAVA;
 	}
 
 	collidesSolid(world: World, x: number, y: number) {
@@ -207,8 +209,8 @@ export class Player {
 		this.y = wrap(this.y, world.height);
 
 		const body = Array.from(this.bodyBlocks(world));
-		const inWater = body.some((block) => block === Blocks.WATER);
-		const inLava = body.some((block) => block === Blocks.LAVA);
+		const inWater = body.some((block) => block === Block.WATER);
+		const inLava = body.some((block) => block === Block.LAVA);
 		const inFluid = inWater || inLava;
 		const onGround = landed || this.hasSupport(world);
 		const canJump = onGround || inFluid;

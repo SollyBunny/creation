@@ -1,17 +1,7 @@
 import { wrap } from "./math.ts";
+import { Block } from "./multi/shared.ts";
 
 export const BLOCK_SIZE = 10;
-
-export const Blocks = {
-	PLASMA: 1,
-	DIRT: 2,
-	STEEL: 3,
-	WATER: 4,
-	LAVA: 5,
-	GRASS: 6,
-	ROCK: 7,
-	ELECTRICITY: 8,
-};
 
 /** A tile is one byte. The low nibble is the material id; the high nibble
  * holds the simulation state that used to live on the original tile objects.
@@ -23,39 +13,34 @@ export const Blocks = {
  *   bit  6    secure: supported, so it must not fall this step
  *   bit  7    unused
  */
-export const TYPE_MASK = 0x0f;
-export const FLAG_TENDENCY = 0x10;
-export const FLAG_MOVED = 0x20;
-export const FLAG_SECURE = 0x40;
-export const FLAGS_MASK = FLAG_TENDENCY | FLAG_MOVED | FLAG_SECURE;
+const BLOCK_MASK = 0x0f;
+const FLAG_TENDENCY = 0x10;
+const FLAG_MOVED = 0x20;
+const FLAG_SECURE = 0x40;
 
 /** Classify a material the way the original tile classes do. */
-export const Matter = {
-	AIR: 0,
-	ANCHOR: 1, // plasma: always secure, never moves
-	STATIC: 2, // dirt, steel, grass, rock: fall when unsupported
-	LIQUID: 3, // water, lava: flow down / diagonally / sideways
-	RISING: 4, // electricity: travels upward
-};
-
-const MATTER_OF = {
-	[Blocks.PLASMA]: Matter.ANCHOR,
-	[Blocks.DIRT]: Matter.STATIC,
-	[Blocks.STEEL]: Matter.STATIC,
-	[Blocks.GRASS]: Matter.STATIC,
-	[Blocks.ROCK]: Matter.STATIC,
-	[Blocks.WATER]: Matter.LIQUID,
-	[Blocks.LAVA]: Matter.LIQUID,
-	[Blocks.ELECTRICITY]: Matter.RISING,
-};
-
-/** Matter class of a material id (not of a packed byte). */
-export function matterOf(type: number) {
-	return MATTER_OF[type] ?? Matter.AIR;
+enum Matter {
+	AIR,
+	ANCHOR, // plasma: always secure, never moves
+	STATIC, // dirt, steel, grass, rock: fall when unsupported
+	LIQUID, // water, lava: flow down / diagonally / sideways
+	RISING, // electricity: travels upward
 }
 
-export function typeOf(byte: number) {
-	return byte & TYPE_MASK;
+const MATTER_OF = {
+	[Block.AIR]: Matter.AIR,
+	[Block.PLASMA]: Matter.ANCHOR,
+	[Block.DIRT]: Matter.STATIC,
+	[Block.STEEL]: Matter.STATIC,
+	[Block.GRASS]: Matter.STATIC,
+	[Block.ROCK]: Matter.STATIC,
+	[Block.WATER]: Matter.LIQUID,
+	[Block.LAVA]: Matter.LIQUID,
+	[Block.ELECTRICITY]: Matter.RISING,
+} as const;
+
+export function blockOf(byte: number): Block {
+	return byte & BLOCK_MASK;
 }
 
 // Directions as numbered by the original tile class (§9E§/§63§).
@@ -83,34 +68,29 @@ function flipTendency(byte: number) {
 
 /** Fresh byte for a newly created tile. Tendency starts at LEFT (the backing
  * field's default); plasma starts out permanently supported. */
-function tileByte(type: number, _x = 0, _y = 0) {
-	const byte = type & TYPE_MASK;
-	return matterOf(type) === Matter.ANCHOR ? byte | FLAG_SECURE : byte;
+function tileByte(block: Block, _x: number, _y: number) {
+	return MATTER_OF[block] === Matter.ANCHOR ? block | FLAG_SECURE : block;
 }
 
 /** How each block interacts with the player's body. */
-export const Collision = {
-	NONE: 0, // pass straight through
-	SOLID: 1, // blocks movement from every direction
-	PLATFORM: 2, // pass through, but can be stood on from above
-	FLUID: 3, // pass through, but slow falling
-};
-
-const BLOCK_COLLISION = {
-	[Blocks.PLASMA]: Collision.SOLID,
-	[Blocks.DIRT]: Collision.SOLID,
-	[Blocks.STEEL]: Collision.PLATFORM,
-	[Blocks.WATER]: Collision.FLUID,
-	[Blocks.LAVA]: Collision.FLUID,
-	[Blocks.GRASS]: Collision.SOLID,
-	[Blocks.ROCK]: Collision.SOLID,
-	[Blocks.ELECTRICITY]: Collision.NONE,
-};
-
-/** Air (0) and electricity have no collision at all. */
-export function collisionOf(block: number) {
-	return BLOCK_COLLISION[block] ?? Collision.NONE;
+export enum Collision {
+	NONE, // pass straight through
+	SOLID, // blocks movement from every direction
+	PLATFORM, // pass through, but can be stood on from above
+	FLUID, // pass through, but slow falling
 }
+
+export const COLLISION_OF = {
+	[Block.AIR]: Collision.NONE,
+	[Block.PLASMA]: Collision.SOLID,
+	[Block.DIRT]: Collision.SOLID,
+	[Block.STEEL]: Collision.PLATFORM,
+	[Block.WATER]: Collision.FLUID,
+	[Block.LAVA]: Collision.FLUID,
+	[Block.GRASS]: Collision.SOLID,
+	[Block.ROCK]: Collision.SOLID,
+	[Block.ELECTRICITY]: Collision.NONE,
+};
 
 export class World {
 	width: number;
@@ -125,8 +105,6 @@ export class World {
 	// Vacancies created by user edits between steps (removeTile/setTile
 	// bookkeeping in the original map).
 	pendingVacated: number[] = [];
-	// Scratch for the security flood (§!1§ appends to the work vector).
-	work: number[] = [];
 
 	constructor(width: number, height: number, data?: Uint8Array) {
 		this.width = width;
@@ -134,7 +112,7 @@ export class World {
 		this.data = data ?? new Uint8Array(this.width * this.height);
 		this.queued = new Uint8Array(width * height);
 		if (!data)
-			for (let x = -4; x < 4; x++) this.place(this.wrapX(x), this.wrapY(10), Blocks.PLASMA);
+			for (let x = -4; x < 4; x++) this.place(this.wrapX(x), this.wrapY(10), Block.PLASMA);
 	}
 
 	index(x: number, y: number) {
@@ -174,16 +152,16 @@ export class World {
 
 	/** Material id only — the renderer and player do not see simulation flags. */
 	get(x: number, y: number) {
-		return typeOf(this.byte(x, y));
+		return blockOf(this.byte(x, y));
 	}
 
 	/** Physics lookup with both coordinates wrapping around the looping world.
 	 * Terrain at the bottom edge becomes the roof above the top edge. */
 	getWrapped(x: number, y: number) {
-		return typeOf(this.byteWrapped(x, y));
+		return blockOf(this.byteWrapped(x, y));
 	}
 
-	place(x: number, y: number, block: number) {
+	place(x: number, y: number, block: Block) {
 		if (x < 0 || y < 0 || x >= this.width || y >= this.height) return;
 		const i = this.index(x, y);
 		const old = this.data[i];
@@ -192,7 +170,7 @@ export class World {
 		// addTile() starts a cascade when an insecure tile is placed. Queue
 		// the cell so the next step can unsecure neighbours and let liquids
 		// flow into it — otherwise secure water stays contained by a hole.
-		if (old & TYPE_MASK) this.pendingVacated.push(i);
+		if (blockOf(old) !== Block.AIR) this.pendingVacated.push(i);
 	}
 
 	// ------------------------------------------------------------------
@@ -210,7 +188,7 @@ export class World {
 		// steps (the original recomputes it in place), tendency persists too.
 		for (let i = 0; i < data.length; i++) {
 			const b = data[i];
-			if (b & TYPE_MASK) data[i] = b & ~FLAG_MOVED;
+			if (blockOf(b) !== Block.AIR) data[i] = b & ~FLAG_MOVED;
 		}
 		this.vacated.length = 0;
 		// Pick up cells emptied (or refilled) by edits since the last step.
@@ -228,7 +206,7 @@ export class World {
 				const i = this.index(x, y);
 				// §return§ gathers only insecure tiles; secure ones are
 				// excluded from reactions, security and movement.
-				if (data[i] & TYPE_MASK && !(data[i] & FLAG_SECURE)) active.push(i);
+				if (blockOf(data[i]) !== Block.AIR && !(data[i] & FLAG_SECURE)) active.push(i);
 			}
 		}
 
@@ -247,9 +225,8 @@ export class World {
 	 * appends its insecure non-liquid neighbours to the work vector, which
 	 * is iterated with a dynamic length in the very same call. */
 	securityFlood(active: number[]) {
-		const work = this.work;
+		const work = [];
 		const queued = this.queued;
-		work.length = 0;
 		queued.fill(0);
 		for (let k = 0; k < active.length; k++) {
 			work.push(active[k]);
@@ -261,7 +238,7 @@ export class World {
 			if (!b || b & FLAG_SECURE) continue;
 			this.considerSecurity(idx);
 			const nb = this.data[idx];
-			if (!(nb & FLAG_SECURE) || matterOf(typeOf(nb)) === Matter.LIQUID) continue;
+			if (!(nb & FLAG_SECURE) || MATTER_OF[blockOf(nb)] === Matter.LIQUID) continue;
 			const x = idx % this.width,
 				y = (idx / this.width) | 0;
 			this.native(work, queued, x, y - 1);
@@ -276,7 +253,7 @@ export class World {
 		const i = this.index(this.wrapX(x), this.wrapY(y));
 		const b = this.data[i];
 		if (!b || b & FLAG_SECURE || queued[i]) return;
-		if (matterOf(typeOf(b)) === Matter.LIQUID) return;
+		if (MATTER_OF[blockOf(b)] === Matter.LIQUID) return;
 		work.push(i);
 		queued[i] = 1;
 	}
@@ -284,8 +261,8 @@ export class World {
 	/** §do§ / §[C§ / §]!§ considerSecurity implementations. */
 	considerSecurity(i: number) {
 		const b = this.data[i];
-		if (!(b & TYPE_MASK)) return;
-		const matter = matterOf(typeOf(b));
+		if (blockOf(b) === Block.AIR) return;
+		const matter = MATTER_OF[blockOf(b)];
 		const x = i % this.width,
 			y = (i / this.width) | 0;
 		let secure = false;
@@ -295,7 +272,7 @@ export class World {
 			for (let d = 0; d < 4; d++) {
 				const nb = this.byteWrapped(x + DX[d], y + DY[d]);
 				if (!(nb & FLAG_SECURE)) continue;
-				const nm = matterOf(typeOf(nb));
+				const nm = MATTER_OF[blockOf(nb)];
 				if (nm === Matter.STATIC || nm === Matter.ANCHOR) {
 					secure = true;
 					break;
@@ -307,14 +284,14 @@ export class World {
 			const below = this.byteWrapped(x, y + 1);
 			secure =
 				!!(below & FLAG_SECURE) &&
-				!!(this.byteWrapped(x - 1, y) & TYPE_MASK) &&
-				!!(this.byteWrapped(x + 1, y) & TYPE_MASK);
+				blockOf(this.byteWrapped(x - 1, y)) !== Block.AIR &&
+				blockOf(this.byteWrapped(x + 1, y)) !== Block.AIR;
 		} else if (matter === Matter.RISING) {
 			// §]!: a non-air, non-steel/water tile directly above makes the
 			// tile secure, and that branch deletes it. Air or a conductor
 			// above leaves it insecure and alive.
-			const above = typeOf(this.byteWrapped(x, y - 1));
-			if (above !== 0 && above !== Blocks.STEEL && above !== Blocks.WATER) {
+			const above = blockOf(this.byteWrapped(x, y - 1));
+			if (above !== 0 && above !== Block.STEEL && above !== Block.WATER) {
 				this.clearCell(x, y);
 				return;
 			}
@@ -327,9 +304,8 @@ export class World {
 	 * removal happens in considerSecurity (it is deleted when secure). */
 	react(i: number) {
 		const b = this.data[i];
-		if (!(b & TYPE_MASK)) return;
-		const type = typeOf(b);
-		if (type !== Blocks.WATER && type !== Blocks.LAVA) return;
+		const block = blockOf(b);
+		if (block !== Block.WATER && block !== Block.LAVA) return;
 
 		const x = i % this.width,
 			y = (i / this.width) | 0;
@@ -337,31 +313,31 @@ export class World {
 		for (let d = 0; d < 4; d++) {
 			// A conversion may have changed this tile already (water -> grass,
 			// lava -> rock); those new materials have no further reactions.
-			const current = typeOf(this.data[i]);
-			if (current !== Blocks.WATER && current !== Blocks.LAVA) break;
+			const current = blockOf(this.data[i]);
+			if (current !== Block.WATER && current !== Block.LAVA) break;
 			const nx = this.wrapX(x + DX[d]);
 			const ny = this.wrapY(y + DY[d]);
-			const nt = typeOf(this.byteWrapped(nx, ny));
-			if (!nt) continue;
-			if (current === Blocks.WATER) {
-				if (d === DIR_DOWN && nt === Blocks.DIRT) {
+			const nt = blockOf(this.byteWrapped(nx, ny));
+			if (nt === Block.AIR) continue;
+			if (current === Block.WATER) {
+				if (d === DIR_DOWN && nt === Block.DIRT) {
 					// Water resting on dirt becomes grass (§0@§, DIR_DOWN).
-					this.setByteWrapped(x, y, tileByte(Blocks.GRASS, x, y));
-				} else if (nt === Blocks.LAVA) {
+					this.setByteWrapped(x, y, tileByte(Block.GRASS, x, y));
+				} else if (nt === Block.LAVA) {
 					// Raw bytecode recovers the label FFDec lost: the lava
 					// cell turns to rock and the water tile is removed.
-					this.setByteWrapped(nx, ny, tileByte(Blocks.ROCK, nx, ny));
+					this.setByteWrapped(nx, ny, tileByte(Block.ROCK, nx, ny));
 					this.clearCell(x, y);
 				}
 			} else {
-				if (nt === Blocks.GRASS) {
+				if (nt === Block.GRASS) {
 					// Lava burns grass away (§&5§).
 					this.setByteWrapped(nx, ny, 0);
-				} else if (nt === Blocks.DIRT) {
-					this.setByteWrapped(nx, ny, tileByte(Blocks.LAVA, nx, ny));
-				} else if (nt === Blocks.WATER) {
+				} else if (nt === Block.DIRT) {
+					this.setByteWrapped(nx, ny, tileByte(Block.LAVA, nx, ny));
+				} else if (nt === Block.WATER) {
 					this.setByteWrapped(nx, ny, 0);
-					this.setByteWrapped(x, y, tileByte(Blocks.ROCK, x, y));
+					this.setByteWrapped(x, y, tileByte(Block.ROCK, x, y));
 				}
 			}
 		}
@@ -370,10 +346,10 @@ export class World {
 	/** §-$§: one tile's move(). `depth` is the recursive-displacement depth. */
 	moveAt(i: number, depth = 0, force = false) {
 		const b = this.data[i];
-		if (!(b & TYPE_MASK) || (b & FLAG_MOVED && !force) || b & FLAG_SECURE) return false;
+		if (blockOf(b) === Block.AIR || (b & FLAG_MOVED && !force) || b & FLAG_SECURE) return false;
 		const x = i % this.width,
 			y = (i / this.width) | 0;
-		const matter = matterOf(typeOf(b));
+		const matter = MATTER_OF[blockOf(b)];
 		let moved = false;
 
 		if (matter === Matter.STATIC) {
@@ -384,11 +360,11 @@ export class World {
 			// §[C§: when the cell below is liquid and the path is clear, the
 			// liquid escapes diagonally first; otherwise it falls straight
 			// down, then steps sideways and retries the drop below.
-			const below = typeOf(this.byteWrapped(x, y + 1));
+			const below = blockOf(this.byteWrapped(x, y + 1));
 			if (
-				matterOf(below) === Matter.LIQUID &&
-				(this.byteWrapped(x, y + 2) & TYPE_MASK ||
-					this.byteWrapped(x - side, y) & TYPE_MASK)
+				MATTER_OF[below] === Matter.LIQUID &&
+				(blockOf(this.byteWrapped(x, y + 2)) !== Block.AIR ||
+					blockOf(this.byteWrapped(x - side, y)) !== Block.AIR)
 			) {
 				moved = this.tryMove(x, y, x + side, y + 1, depth, force);
 			}
@@ -408,8 +384,8 @@ export class World {
 			// C is §!F§ — only steel/water count as conductors.
 			const D = tendencyOf(b) === TENDENCY_RIGHT ? -1 : 1;
 			const C = (cx: number, cy: number) => {
-				const t = typeOf(this.byteWrapped(cx, cy));
-				return t === Blocks.STEEL || t === Blocks.WATER;
+				const t = blockOf(this.byteWrapped(cx, cy));
+				return t === Block.STEEL || t === Block.WATER;
 			};
 			let R = false;
 			let found = false;
@@ -453,16 +429,15 @@ export class World {
 			sy = this.wrapY(fy);
 		const src = this.index(sx, sy);
 		const b = this.data[src];
-		if (!(b & TYPE_MASK) || (b & FLAG_MOVED && !force)) return false;
+		if (blockOf(b) === Block.AIR || (b & FLAG_MOVED && !force)) return false;
 
-		const dx = this.wrapX(tx),
-			dy = this.wrapY(ty);
+		const dx = this.wrapX(tx);
+		const dy = this.wrapY(ty);
 		const dst = this.index(dx, dy);
 		const occupant = this.data[dst];
-		if (occupant & TYPE_MASK) {
-			const moverMatter = matterOf(typeOf(b));
+		if (blockOf(occupant) !== Block.AIR) {
 			if (
-				(moverMatter === Matter.LIQUID && depth >= 5) ||
+				(MATTER_OF[blockOf(b)] === Matter.LIQUID && depth >= 5) ||
 				occupant & (FLAG_SECURE | FLAG_MOVED)
 			) {
 				return false;
@@ -492,7 +467,7 @@ export class World {
 		];
 		for (let k = 0; k < this.vacated.length; k++) {
 			const hole = this.vacated[k];
-			if (this.data[hole] & TYPE_MASK) continue;
+			if (blockOf(this.data[hole]) !== Block.AIR) continue;
 			const x = hole % this.width,
 				y = (hole / this.width) | 0;
 			for (let d = 0; d < checks.length; d++) {
@@ -503,8 +478,8 @@ export class World {
 				const b = this.data[ni];
 				// §-E§ skips null and already-insecure neighbours.
 				if (!(b & FLAG_SECURE)) continue;
-				const matter = matterOf(typeOf(b));
-				if (matter === Matter.STATIC && matter !== Matter.ANCHOR) {
+				const matter = MATTER_OF[blockOf(b)];
+				if (matter === Matter.STATIC) {
 					// §50§ (support direction) is not stored in the byte;
 					// approximate it by checking for another secure static
 					// neighbour. Without one, unsecure this tile so that it
@@ -516,7 +491,7 @@ export class World {
 						if (ax === x && ay === y) continue;
 						const nb = this.byteWrapped(ax, ay);
 						if (!(nb & FLAG_SECURE)) continue;
-						const nm = matterOf(typeOf(nb));
+						const nm = MATTER_OF[blockOf(nb)];
 						if (nm === Matter.STATIC || nm === Matter.ANCHOR) {
 							other = true;
 							break;

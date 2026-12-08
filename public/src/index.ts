@@ -3,10 +3,11 @@ import { frameTiming, tickFrame } from "./frame-timing.ts";
 import "./map-polyfill.ts";
 import { wrap, wrappedDelta } from "./math.ts";
 import multi from "./multi/multi.ts";
+import { Block } from "./multi/shared.ts";
 import { PoofSystem } from "./render/poof.ts";
 import { renderWorld } from "./render/world.ts";
 import { ZapSystem } from "./render/zap.ts";
-import { BLOCK_SIZE, Blocks } from "./world.ts";
+import { BLOCK_SIZE } from "./world.ts";
 
 multi.connect();
 
@@ -29,8 +30,6 @@ const camera = { x: 0, y: 0 };
 
 // The original client applied one authoritative tile step every 250 ms while
 // rendering at 30 fps. Keep the same cadence for the local simulation.
-const STEP_MS = 250;
-let stepAccumulator = 0;
 
 /** Snap a block-space camera position to whole screen pixels, so the world
  * texture is always sampled at the same sub-pixel phase and cannot flicker
@@ -64,7 +63,7 @@ resize();
 window.addEventListener("resize", resize);
 
 // Block palette: the selected button is outlined in the name-text colour.
-let selectedBlock = Blocks.PLASMA;
+let selectedBlock = Block.PLASMA;
 const paletteButtons = Array.from(
 	document.querySelectorAll("#palette button"),
 ) as HTMLButtonElement[];
@@ -128,7 +127,7 @@ function paintLine(x0: number, y0: number, dx: number, dy: number, block: number
 let painting = false;
 let cursor: { x: number; y: number } | undefined = undefined; // last known pointer position in canvas pixels
 let lastPaintCell: { x: number; y: number } | undefined = undefined; // last painted block, in wrapped world coordinates
-let paintBlock = Blocks.PLASMA;
+let paintBlock = Block.PLASMA;
 
 function paintAtScreen(sx: number, sy: number) {
 	const x = Math.floor(camera.x + (sx - can.width / 2) / BLOCK_SIZE);
@@ -196,16 +195,8 @@ window.addEventListener("blur", () => keys.clear());
 function frame() {
 	if (!gl || !ctx) return;
 
-	const delta = tickFrame();
+	const dt = tickFrame();
 	window.requestAnimationFrame(frame);
-
-	stepAccumulator += delta;
-	while (stepAccumulator >= STEP_MS) {
-		const deltaStepStart = performance.now();
-		multi.world.step();
-		stepAccumulator -= STEP_MS;
-		frameTiming.deltaStep = performance.now() - deltaStepStart;
-	}
 
 	const deltaUpdateStart = performance.now();
 
@@ -215,11 +206,11 @@ function frame() {
 	multi.me.lr =
 		Number(keys.has("d") || keys.has("arrowright")) -
 		Number(keys.has("a") || keys.has("arrowleft"));
-	for (const player of multi.players.values()) player.update(delta, multi.world);
-	multi.update();
+	for (const player of multi.players.values()) player.update(dt, multi.world);
+	multi.update(dt);
 
-	poofs.update(delta);
-	zaps.update(delta);
+	poofs.update(dt);
+	zaps.update(dt);
 	camera.x = snapCamera(multi.me.x);
 	camera.y = snapCamera(multi.me.y - multi.me.height / 2);
 
@@ -270,7 +261,7 @@ function frame() {
 
 	drawOutlinedText(`avg ${fps(frameTiming.fpsAvg)} min ${fps(frameTiming.fpsMin)}`, 5, 5);
 	drawOutlinedText(
-		`ctx ${fps(frameTiming.deltaRender)} gl ${fps(frameTiming.deltaRenderGl)} update ${fps(frameTiming.deltaUpdate)} step ${fps(frameTiming.deltaStep)}`,
+		`ctx ${fps(frameTiming.deltaRender)} gl ${fps(frameTiming.deltaRenderGl)} update ${fps(frameTiming.deltaUpdate)}`,
 		5,
 		20,
 	);
