@@ -55,9 +55,8 @@ function setFocus(event: Event, focus: boolean | undefined) {
 function submit(event: Event) {
 	const msg = input.value.trim();
 	input.value = "";
-	if (msg.length === 0) return;
 	setFocus(event, false);
-
+	if (msg.length === 0) return;
 	if (msg.startsWith("/")) {
 		const [cmd, arg] = msg.replaceAll(/ +/g, " ").split(/ /);
 		if (cmd === "/rename") {
