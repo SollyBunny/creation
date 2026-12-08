@@ -136,7 +136,7 @@ const multi = {
 	ws: undefined as WebSocket | undefined,
 	id: 0,
 	me: new Player(),
-	world: new World(512, 512),
+	world: new World(1024, 1024),
 	players: new Map() as Map<number, Player>,
 	connect: () => {
 		multi.ws = new WebSocket(`${protocol}//${document.location.host}/ws`);

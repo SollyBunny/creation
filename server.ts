@@ -21,7 +21,7 @@ export const wss = new WebSocketServer({
 	noServer: true,
 });
 
-const world = new World(256, 256);
+const world = new World(1024, 1024);
 const players: Map<number, ServerPlayer> = new Map();
 // id, x, y, block
 const pendingPlacements: number[] = [];
