@@ -11,7 +11,7 @@ export function wrappedDelta(delta: number, size: number) {
 	return wrap(delta + half, size) - half;
 }
 
-export function hash(str: String) {
+export function hash(str: string) {
 	let h = 0;
 	for (let i = 0; i < str.length; i++) h = (Math.imul(31, h) + str.charCodeAt(i)) | 0;
 	return h >>> 0;

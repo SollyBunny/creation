@@ -15,7 +15,7 @@ const bodyStroke = new Path2D(SPEECH.body[1]);
 
 const FONT = `${SPEECH.fontSize}px "${SPEECH.fontFamily}", sans-serif`;
 
-export type SpeechLayout = {
+export interface SpeechLayout {
 	lines: string[];
 	textWidth: number;
 	textHeight: number;
@@ -25,7 +25,7 @@ export type SpeechLayout = {
 	graphicX: number;
 	textX: number;
 	textY: number;
-};
+}
 
 function measure(ctx: CanvasRenderingContext2D, text: string) {
 	return ctx.measureText(text).width;

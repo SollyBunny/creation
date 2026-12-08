@@ -1,17 +1,17 @@
 #!/usr/bin/env -S node --experimental-strip-types
 
 import { BSON } from "bson";
-import { WebSocket, WebSocketServer } from "ws";
+import { WebSocketServer, type WebSocket } from "ws";
 import { clamp, wrap } from "./public/src/math.ts";
 import {
-	ClientMsg,
 	MAX_CHAT_LENGTH,
 	MAX_NAME_LENGTH,
 	MsgType,
 	PLAYER_MAX_SPEED,
 	PLAYER_STEP_MS,
-	ServerMsgMap,
 	WORLD_STEP_MS,
+	type ClientMsg,
+	type ServerMsgMap,
 	type ServerPlayerData,
 	type ServerPlayerUpdate,
 } from "./public/src/multi/shared.ts";
@@ -238,10 +238,10 @@ class ServerPlayer implements ServerPlayerData {
 			}
 			if (data.blocks) {
 				const b = data.blocks;
-				const normalize = (v: any, f?: (v: number) => number) => {
-					const n = Number(v);
-					if (!isFinite(n)) return undefined;
-					return f ? f(n) : n;
+				const normalize = (v: number, f?: (v: number) => number) => {
+					v = Number(v);
+					if (!isFinite(v)) return undefined;
+					return f ? f(v) : v;
 				};
 				for (let i = 0; i < b.length /* empty */;) {
 					const x = normalize(b[i++], (v) => wrap(v, this.room.world.width));
@@ -281,7 +281,7 @@ export default function server() {
 		}
 	}
 
-	wss.on("connection", (ws, req) => {
+	wss.on("connection", (ws, _req) => {
 		const id = newId();
 		if (id === undefined) {
 			ws.close(1013, "Too many players");

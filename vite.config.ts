@@ -3,8 +3,7 @@ import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import type { Plugin } from "vite";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 import createServer from "./server.ts";
 
@@ -14,8 +13,8 @@ function websocketPlugin(): Plugin {
 	return {
 		name: "vite-websocket-server",
 
-        configureServer(server) {
-            const wss = createServer();
+		configureServer(server) {
+			const wss = createServer();
 			server.httpServer?.on("upgrade", (request, socket, head) => {
 				const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
 
@@ -30,7 +29,6 @@ function websocketPlugin(): Plugin {
 }
 
 function wasmPlugin(): Plugin {
-
 	const src = pathAbs("wasm");
 	const out = pathAbs("public", "src", "wasm");
 	const stamp = path.join(out, ".build-hash");
@@ -78,8 +76,7 @@ function wasmPlugin(): Plugin {
 			}
 		}
 
-		if (oldStamp === newStamp)
-			return false;
+		if (oldStamp === newStamp) return false;
 
 		console.log("WASM sources changed, rebuilding...");
 
@@ -135,7 +132,7 @@ function wasmPlugin(): Plugin {
 					console.error("WASM watch error:", error);
 				});
 
-				let working: Promise<any> | undefined;
+				let working: Promise<void> | undefined;
 
 				watcher.on("all", async (event, file) => {
 					await working;
@@ -167,7 +164,7 @@ function wasmPlugin(): Plugin {
 		},
 
 		async buildStart() {
-            await rebuild();
+			await rebuild();
 		},
 	};
 }

@@ -5,7 +5,7 @@ import { FireSystem } from "./render/fire.ts";
 import { renderPlayer } from "./render/player.ts";
 import { drawSpeech, speechDuration } from "./render/speech.ts";
 import { ZapSystem } from "./render/zap.ts";
-import { ToScreen } from "./types.ts";
+import type { ToScreen } from "./types.ts";
 import { BLOCK_SIZE, Block, type World } from "./world.ts";
 
 // Original physics from the v33 decomp, local-player class §;J§/§@$§.

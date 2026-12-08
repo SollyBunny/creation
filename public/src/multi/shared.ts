@@ -5,7 +5,7 @@ export const PLAYER_DEFAULT_COLOR = "#990066";
 export const MAX_NAME_LENGTH = 32;
 export const MAX_CHAT_LENGTH = 128;
 
-export type ServerPlayerData = {
+export interface ServerPlayerData {
 	x: number;
 	y: number;
 	xv: number;
@@ -13,7 +13,7 @@ export type ServerPlayerData = {
 	ud: number;
 	lr: number;
 	psa: number;
-};
+}
 
 export type ServerPlayerUpdate = Partial<ServerPlayerData> & {
 	id: number;

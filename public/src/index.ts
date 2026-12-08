@@ -3,16 +3,17 @@ import { frameTiming, tickFrame } from "./frame-timing.ts";
 import "./map-polyfill.ts";
 import { wrap, wrappedDelta } from "./math.ts";
 import multi from "./multi/multi.ts";
-import { Block } from "./world.ts";
 import { type Player } from "./player.ts";
 import { PoofSystem } from "./render/poof.ts";
 import { renderWorld } from "./render/world.ts";
+import { Block } from "./world.ts";
 
 import { BLOCK_SIZE } from "./world.ts";
 
 multi.connect();
 
-(globalThis as any).debug = {
+// @ts-expect-error Add global debug
+globalThis.debug = {
 	multi,
 	frameTiming,
 };

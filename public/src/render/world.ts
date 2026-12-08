@@ -1,5 +1,4 @@
-import { Block } from "../multi/shared.ts";
-import { BLOCK_SIZE, type World } from "../world.ts";
+import { Block, BLOCK_SIZE, type World } from "../world.ts";
 
 // Every material image is a 200x200 atlas of 10x10 px blocks (20 per side).
 const TILE_PX = 10;
@@ -82,7 +81,7 @@ void main() {
     outColor = vec4(color, 1.0);
 }`;
 
-type RenderContext = {
+interface RenderContext {
 	program: WebGLProgram;
 	vao: WebGLVertexArrayObject;
 	worldTex: WebGLTexture;
@@ -100,7 +99,7 @@ type RenderContext = {
 		materials: WebGLUniformLocation | null;
 		sky: WebGLUniformLocation | null;
 	};
-};
+}
 
 const states: WeakMap<
 	WebGL2RenderingContext,

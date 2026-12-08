@@ -7,7 +7,7 @@ export type LogColorPart =
 
 export function logColored(...parts: LogColorPart[]) {
 	let msg = "";
-	let styles = [];
+	const styles = [];
 	let defaultColor = "unset";
 	let currentColor = defaultColor;
 	for (const part of parts) {

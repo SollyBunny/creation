@@ -7,7 +7,7 @@ import {
 	type ClientMsgMap,
 	MsgType,
 	PLAYER_DEFAULT_COLOR,
-	ServerMsg,
+	type ServerMsg,
 	type ServerPlayerData,
 	type ServerPlayerUpdate,
 	WORLD_STEP_MS,
@@ -28,8 +28,8 @@ function send<T extends keyof ClientMsgMap>(type: T, data: ClientMsgMap[T]) {
 }
 
 function onopen() {
-	pendingPlacements.length === 0;
-    console.log("Connected");
+	pendingPlacements.length = 0;
+	console.log("Connected");
 }
 
 function onclose(event: { error: Event } | CloseEvent) {
@@ -62,7 +62,7 @@ function onmessage({ type, data }: ServerMsg) {
 		multi.world = new World(data.world.w, data.world.h, data.world.d);
 		applyUpdate(data.updates);
 		if (multi.players.size <= 1) addSystemMessage(`You are the only one online`);
-        else addSystemMessage(`There are ${multi.players.size} people online`);
+		else addSystemMessage(`There are ${multi.players.size} people online`);
 	} else if (type === MsgType.UPDATE) {
 		if (data.updates) applyUpdate(data.updates);
 		if (data.blocks) {
@@ -117,7 +117,7 @@ function onmessage({ type, data }: ServerMsg) {
 	}
 }
 
-function onrawmessage(event: MessageEvent<any>) {
+function onrawmessage(event: MessageEvent<Uint8Array>) {
 	try {
 		const res = BSON.deserialize(event.data, {
 			promoteBuffers: true,
