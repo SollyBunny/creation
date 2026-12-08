@@ -1,4 +1,5 @@
-import init, { World as WasmWorld, Block as WasmBlock } from "./wasm/tile_simulation_wasm.js"
+import init from "./wasm/tile_simulation_wasm.js";
+export { World, Block } from "./wasm/tile_simulation_wasm.js";
 
 export const BLOCK_SIZE = 10;
 
@@ -12,6 +13,3 @@ if (typeof process !== "undefined") {
 } else {
     await init();
 }
-
-export const World = WasmWorld;
-export const Block = WasmBlock;

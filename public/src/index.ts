@@ -3,7 +3,7 @@ import { frameTiming, tickFrame } from "./frame-timing.ts";
 import "./map-polyfill.ts";
 import { wrap, wrappedDelta } from "./math.ts";
 import multi from "./multi/multi.ts";
-import { Block } from "./multi/shared.ts";
+import { Block } from "./world.ts";
 import { type Player } from "./player.ts";
 import { PoofSystem } from "./render/poof.ts";
 import { renderWorld } from "./render/world.ts";
@@ -86,7 +86,7 @@ window.addEventListener("keydown", (event) => {
 	}
 });
 
-export function placeBlock(player: Player | undefined, x: number, y: number, block: number) {
+export function placeBlock(player: Player | undefined, x: number, y: number, block: Block) {
 	multi.world.place(x, y, block);
 	poofs.spawn(x, y);
 	player?.zaps.spawn(x, y);
@@ -101,7 +101,7 @@ function localPlaceBlock(x: number, y: number, block: Block) {
 
 /** Bresenham between two wrapped cells. The delta takes the short way around
  * the looping world, and every visited cell is wrapped before placement. */
-function paintLine(x0: number, y0: number, dx: number, dy: number, block: number) {
+function paintLine(x0: number, y0: number, dx: number, dy: number, block: Block) {
 	dx = wrappedDelta(dx, multi.world.width);
 	dy = wrappedDelta(dy, multi.world.height);
 

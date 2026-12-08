@@ -1,12 +1,12 @@
 // Player state, physics and input. All coordinates are in blocks.
 import { clamp, wrap } from "./math.ts";
-import { Block, PLAYER_DEFAULT_COLOR, PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/shared.ts";
+import { PLAYER_DEFAULT_COLOR, PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/shared.ts";
 import { FireSystem } from "./render/fire.ts";
 import { renderPlayer } from "./render/player.ts";
 import { drawSpeech, speechDuration } from "./render/speech.ts";
 import { ZapSystem } from "./render/zap.ts";
 import { ToScreen } from "./types.ts";
-import { BLOCK_SIZE, type World } from "./world.ts";
+import { BLOCK_SIZE, Block, type World } from "./world.ts";
 
 // Original physics from the v33 decomp, local-player class §;J§/§@$§.
 // The shipped AS is full of junk branches; `ffdec -deobfuscate max <swf> <out>`

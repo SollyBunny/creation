@@ -5,18 +5,6 @@ export const PLAYER_DEFAULT_COLOR = "#990066";
 export const MAX_NAME_LENGTH = 32;
 export const MAX_CHAT_LENGTH = 128;
 
-export enum Block {
-	AIR,
-	PLASMA,
-	DIRT,
-	STEEL,
-	WATER,
-	LAVA,
-	GRASS,
-	ROCK,
-	ELECTRICITY,
-}
-
 export type ServerPlayerData = {
 	x: number;
 	y: number;
