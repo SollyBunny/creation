@@ -31,7 +31,8 @@ export function addSystemMessage(...parts: LogColorPart[]) {
 	addElement(renderColored(...parts));
 }
 
-addSystemMessage("Welcome to Creation!");
+addSystemMessage("Welcome to ", { color: "pink", text: "Creation!" });
+addSystemMessage("Hint: Try ", { color: "white", text: "/rename [new name]" });
 
 function eventInside(event: UIEvent, element: Node) {
 	return event.target instanceof Node && element.contains(event.target);
@@ -52,9 +53,20 @@ function setFocus(event: Event, focus: boolean | undefined) {
 
 function submit(event: Event) {
 	const msg = input.value.trim();
-	if (msg.length > 0) multi.chat(input.value);
-	setFocus(event, false);
 	input.value = "";
+	if (msg.length === 0) return;
+	setFocus(event, false);
+
+	if (msg.startsWith("/")) {
+		const [cmd, arg] = msg.replaceAll(/ +/g, " ").split(/ /);
+		if (cmd === "/rename") {
+			multi.rename(arg);
+		} else {
+			addSystemMessage(`Unknown command: `, { color: "white", text: cmd });
+		}
+		return;
+	}
+	multi.chat(msg);
 }
 
 form.addEventListener("submit", (event) => {

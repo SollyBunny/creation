@@ -29,7 +29,7 @@ function send<T extends keyof ClientMsgMap>(type: T, data: ClientMsgMap[T]) {
 
 function onopen() {
 	pendingPlacements.length === 0;
-	console.log("Connected");
+    console.log("Connected");
 }
 
 function onclose(event: { error: Event } | CloseEvent) {
@@ -56,14 +56,13 @@ function applyUpdate(updates: ServerPlayerUpdate[]) {
 }
 
 function onmessage({ type, data }: ServerMsg) {
-	console.log(type, JSON.stringify(data));
 	if (type === MsgType.INIT) {
 		multi.id = data.id;
 		multi.players.clear();
 		multi.world = new World(data.world.w, data.world.h, data.world.d);
 		applyUpdate(data.updates);
 		if (multi.players.size <= 1) addSystemMessage(`You are the only one online`);
-		else addSystemMessage(`There are ${multi.players.size} people online`);
+        else addSystemMessage(`There are ${multi.players.size} people online`);
 	} else if (type === MsgType.UPDATE) {
 		if (data.updates) applyUpdate(data.updates);
 		if (data.blocks) {
@@ -100,6 +99,21 @@ function onmessage({ type, data }: ServerMsg) {
 		};
 		player.speak(data.msg);
 		addChatMessage(player.name, player.chatColor, data.msg);
+	} else if (type === MsgType.RENAME) {
+		const player = multi.players.get(data.id);
+		if (!player) return;
+		if (player === multi.me) {
+			addSystemMessage("You have been renamed to ", {
+				color: player.chatColor,
+				text: data.name,
+			});
+		} else {
+			addSystemMessage("Renamed ", { color: player.chatColor, text: player.name }, " to ", {
+				color: player.chatColor,
+				text: data.name,
+			});
+		}
+		player.name = data.name;
 	}
 }
 
@@ -133,8 +147,11 @@ const multi = {
 		multi.ws.onclose = onclose;
 	},
 	place: (x: number, y: number, block: number) => {
-		multi.world.place(x, y, block);
-		pendingPlacements.push(x, y, block);
+		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) {
+			placeBlock(multi.me, x, y, block);
+		} else {
+			pendingPlacements.push(x, y, block);
+		}
 	},
 	update: (dt: number) => {
 		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) {
@@ -162,10 +179,10 @@ const multi = {
 		pendingPlacements.length = 0;
 	},
 	chat: (msg: string) => {
-		multi.me.speak(msg);
-		addChatMessage(multi.me.name, multi.me.chatColor, msg);
-		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return;
 		send(MsgType.CHAT, { msg });
+	},
+	rename: (name: string) => {
+		send(MsgType.RENAME, { name });
 	},
 };
 

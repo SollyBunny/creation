@@ -6,6 +6,7 @@ import { clamp, wrap } from "./public/src/math.ts";
 import {
 	ClientMsg,
 	MAX_CHAT_LENGTH,
+	MAX_NAME_LENGTH,
 	MsgType,
 	PLAYER_MAX_SPEED,
 	PLAYER_STEP_MS,
@@ -107,10 +108,10 @@ class ServerPlayer implements ServerPlayerData {
 		this.ws.send(msg);
 	}
 
-	broadcast<T extends keyof ServerMsgMap>(type: T, data: ServerMsgMap[T]) {
+	broadcast<T extends keyof ServerMsgMap>(type: T, data: ServerMsgMap[T], myself?: boolean) {
 		const msg = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
 		for (const player of players.values()) {
-			if (player === this) continue;
+			if (!myself && player === this) continue;
 			player.ws.send(msg);
 		}
 	}
@@ -241,9 +242,14 @@ class ServerPlayer implements ServerPlayerData {
 				}
 			}
 		} else if (type === MsgType.CHAT) {
-			const msg = (data.msg as string | undefined)?.slice(0, MAX_CHAT_LENGTH);
+			const msg = String(data.msg).slice(0, MAX_CHAT_LENGTH);
 			if (!msg) return;
-			this.broadcast(MsgType.CHAT, { id: this.id, msg });
+			this.broadcast(MsgType.CHAT, { id: this.id, msg }, true);
+		} else if (type === MsgType.RENAME) {
+			const name = String(data.name).slice(0, MAX_NAME_LENGTH);
+			if (!name) return;
+			this.name = name;
+			this.broadcast(MsgType.RENAME, { id: this.id, name }, true);
 		}
 	}
 }
