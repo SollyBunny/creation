@@ -104,16 +104,6 @@ fn wrap(value: i32, size: usize) -> usize {
     value.rem_euclid(size as i32) as usize
 }
 
-/// Allocate a buffer for JavaScript to initialize and transfer to World.
-///
-/// The returned pointer owns a zero-initialized allocation of exactly `len`
-/// bytes. Pass it to World::new to transfer ownership.
-#[wasm_bindgen]
-pub fn alloc_data(len: usize) -> u32 {
-    let data = vec![0u8; len].into_boxed_slice();
-    Box::into_raw(data) as *mut u8 as u32
-}
-
 #[wasm_bindgen]
 pub struct World {
     width: usize,
