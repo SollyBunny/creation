@@ -26,7 +26,6 @@ const BLOCK_MAX = Math.max(...Object.values(Block).filter((i) => typeof i === "n
 class Room {
 	world = new World(1024, 1024);
 	players: Map<number, ServerPlayer> = new Map();
-	pendingPlacements: ServerPlacement[] = [];
 	worldStepAccumulator = 0;
 	frameLastTime = performance.now();
 	nextHue = Math.floor(Math.random() * 360);
@@ -62,11 +61,6 @@ class Room {
 				}
 			}
 
-			if (this.pendingPlacements.length > 0) {
-				update.blocks = this.pendingPlacements;
-				updateEmpty = false;
-			}
-
 			if (step) {
 				update.step = true;
 				updateEmpty = false;
@@ -79,10 +73,6 @@ class Room {
 			Object.assign(player, player.update);
 			delete player.update;
 		}
-		for (const placement of this.pendingPlacements) {
-			this.world.place(placement.x, placement.y, placement.block);
-		}
-		this.pendingPlacements.length = 0;
 		if (step) this.world.step();
 	}
 
@@ -240,14 +230,18 @@ class ServerPlayer implements PlayerData {
 			if (data.typing !== undefined) {
 				this.update ??= {};
 				this.update.typing = Boolean(data.typing);
-			}
-			for (const placement of data.blocks) {
-				const x = wrap(placement.x, this.room.world.width);
-				const y = wrap(placement.y, this.room.world.height);
-				const block = clamp(placement.block, BLOCK_MIN, BLOCK_MAX);
-				if (![x, y, block].every(isFinite)) continue;
-				this.room.pendingPlacements.push({ id: this.id, x, y, block });
-			}
+            }
+            if (data.blocks.length > 0) {
+                for (const placement of data.blocks) {
+                    placement.x = wrap(placement.x, this.room.world.width);
+                    placement.y = wrap(placement.y, this.room.world.height);
+                    placement.block = clamp(placement.block, BLOCK_MIN, BLOCK_MAX);
+                    this.room.world.place(placement.x, placement.y, placement.block);
+                }
+                this.broadcast({
+                    payload: { $case: "placement", placement: { id: this.id, blocks: data.blocks } }
+                }, true);
+            }
 		} else if (payload?.$case === "chat") {
 			const msg = payload.chat.msg.slice(0, MAX_CHAT_LENGTH);
 			if (!msg) return;

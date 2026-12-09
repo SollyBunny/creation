@@ -35,20 +35,13 @@ message Placement {
 	uint32 block = 3;
 }
 
-message ServerPlacement {
-	uint32 id = 1;
-	float x = 2;
-	float y = 3;
-	uint32 block = 4;
-}
-
 message WorldData {
 	uint32 w = 1;
 	uint32 h = 2;
 	bytes d = 3;
 }
 
-// --- Client -> server -------------------------------------------------------
+// Client -> server
 
 message ClientUpdate {
 	optional float x = 1;
@@ -88,8 +81,12 @@ message ServerInit {
 
 message ServerUpdate {
 	repeated PlayerUpdate updates = 1;
-	repeated ServerPlacement blocks = 2;
-	bool step = 3;
+	bool step = 2;
+}
+
+message ServerPlacement {
+	uint32 id = 1;
+	repeated Placement blocks = 2;
 }
 
 message ServerJoin {
@@ -115,10 +112,11 @@ message ServerRename {
 message ServerMessage {
 	oneof payload {
 		ServerInit init = 1;
-		ServerUpdate update = 2;
-		ServerJoin join = 3;
-		ServerLeave leave = 4;
-		ServerChat chat = 5;
-		ServerRename rename = 6;
+		ServerPlacement placement = 2;
+		ServerUpdate update = 3;
+		ServerJoin join = 4;
+		ServerLeave leave = 5;
+		ServerChat chat = 6;
+		ServerRename rename = 7;
 	}
 }

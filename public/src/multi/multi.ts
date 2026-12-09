@@ -1,14 +1,16 @@
 import { addChatMessage, addSystemMessage } from "../chat.ts";
 import { placeBlock } from "../index.ts";
 import { Player } from "../player.ts";
-import { PlayerUpdate, type PlayerData } from "../proto/messages.ts";
-import { World } from "../world.ts";
-import { ClientMessage, ServerMessage, type ClientUpdate, type Placement } from "../proto/messages.ts";
 import {
-	PLAYER_DEFAULT_COLOR,
-	SERVER_STEP_MS,
-	WORLD_STEP_MS,
-} from "./shared.ts";
+	ClientMessage,
+	PlayerUpdate,
+	ServerMessage,
+	type ClientUpdate,
+	type Placement,
+	type PlayerData,
+} from "../proto/messages.ts";
+import { World } from "../world.ts";
+import { PLAYER_DEFAULT_COLOR, SERVER_STEP_MS, WORLD_STEP_MS } from "./shared.ts";
 
 const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
 
@@ -73,19 +75,18 @@ function onmessage({ payload }: ServerMessage) {
 		case "update": {
 			const data = payload.update;
 			if (data.updates.length) applyUpdate(data.updates);
-			for (const placement of data.blocks) {
-				placeBlock(
-					multi.players.get(placement.id),
-					placement.x,
-					placement.y,
-					placement.block,
-				);
-			}
 			if (data.step) {
 				worldStepAccumulator = 0;
 				multi.world.step();
 			}
 			break;
+		}
+        case "placement": {
+            const data = payload.placement;
+			const player = multi.players.get(data.id);
+			for (const placement of data.blocks)
+                placeBlock(player, placement.x, placement.y, placement.block);
+            break;
 		}
 		case "join": {
 			const data = payload.join;
