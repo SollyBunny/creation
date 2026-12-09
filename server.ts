@@ -174,14 +174,10 @@ class ServerPlayer implements PlayerData {
 	rename(name: string) {
 		name = name.trim().replaceAll(/\s+/g, " ").slice(0, MAX_NAME_LENGTH);
 		if (!name) name = PLAYER_DEFAULT_NAME;
-        let i = 1;
-		while (
-			this.room.players.values().find((p) => p !== this && p.name === name) &&
-			i < 100
-		)
-            name = name.replace(/(\s+)?([#\d]+)?$/, ` #${i++}`);
-        if (this.name === name)
-            return;
+		let i = 1;
+		while (this.room.players.values().find((p) => p !== this && p.name === name) && i < 100)
+			name = name.replace(/(\s+)?([#\d]+)?$/, ` #${i++}`);
+		if (this.name === name) return;
 		this.name = name;
 		this.broadcast({ payload: { $case: "rename", rename: { id: this.id, name } } }, true);
 	}

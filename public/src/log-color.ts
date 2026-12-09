@@ -23,7 +23,7 @@ export function logColored(...parts: LogColorPart[]) {
 			currentColor = color;
 		}
 		if (text) msg += text;
-    }
+	}
 	console.log(msg, ...styles);
 }
 

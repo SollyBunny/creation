@@ -88,8 +88,8 @@ interface RenderContext {
 	materialTex: WebGLTexture;
 	skyTex: WebGLTexture;
 	worldWidth: number;
-    worldHeight: number;
-    worldModified: number;
+	worldHeight: number;
+	worldModified: number;
 	ready: boolean;
 	uniforms: {
 		resolution: WebGLUniformLocation | null;
@@ -184,7 +184,7 @@ function createState(gl: WebGL2RenderingContext) {
 		materialTex,
 		skyTex,
 		worldWidth: 0,
-        worldHeight: 0,
+		worldHeight: 0,
 		worldModified: NaN,
 		ready: false,
 		uniforms: {
@@ -240,9 +240,13 @@ function createState(gl: WebGL2RenderingContext) {
 function uploadWorld(gl: WebGL2RenderingContext, state: RenderContext, world: World) {
 	const { width, height, data } = world;
 	gl.bindTexture(gl.TEXTURE_2D, state.worldTex);
-	if (state.worldWidth === width && state.worldHeight === height && world.modified !== state.worldModified) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, data);
-        state.worldModified = world.modified;
+	if (
+		state.worldWidth === width &&
+		state.worldHeight === height &&
+		world.modified !== state.worldModified
+	) {
+		gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, data);
+		state.worldModified = world.modified;
 	} else {
 		gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, data);
 		state.worldWidth = width;
