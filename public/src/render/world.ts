@@ -7,16 +7,16 @@ const ATLAS_PX = TILE_PX * TILES_PER_SIDE;
 
 // Block ids match `Blocks`; layer = id - 1 in the texture array.
 const MATERIALS = {
-	[Block.PLASMA]: "assets/materials/plasma.jpg",
-	[Block.DIRT]: "assets/materials/dirt.jpg",
-	[Block.STEEL]: "assets/materials/steel.jpg",
-	[Block.WATER]: "assets/materials/water.png",
-	[Block.LAVA]: "assets/materials/lava.jpg",
-	[Block.GRASS]: "assets/materials/grass.jpg",
-	[Block.ROCK]: "assets/materials/rock.jpg",
-	[Block.ELECTRICITY]: "assets/materials/electricity.jpg",
+	[Block.PLASMA]: "/assets/materials/plasma.jpg",
+	[Block.DIRT]: "/assets/materials/dirt.jpg",
+	[Block.STEEL]: "/assets/materials/steel.jpg",
+	[Block.WATER]: "/assets/materials/water.png",
+	[Block.LAVA]: "/assets/materials/lava.jpg",
+	[Block.GRASS]: "/assets/materials/grass.jpg",
+	[Block.ROCK]: "/assets/materials/rock.jpg",
+	[Block.ELECTRICITY]: "/assets/materials/electricity.jpg",
 };
-const SKY_URL = "assets/materials/sky.jpg";
+const SKY_URL = "/assets/materials/sky.jpg";
 const LAYER_COUNT = Object.keys(MATERIALS).length;
 
 const VERTEX_SHADER = `#version 300 es
