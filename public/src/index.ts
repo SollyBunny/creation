@@ -27,9 +27,17 @@ const ctx = can.getContext("2d", { alpha: true });
 if (!ctx) alert("Failed to create 2d context");
 if (!gl) alert("Failed to create webgl2 context");
 
+function resize() {
+	can.width = window.innerWidth;
+	can.height = window.innerHeight;
+	worldCan.width = can.width;
+	worldCan.height = can.height;
+}
+resize();
+window.addEventListener("resize", resize);
+
 // Game coordinates are in blocks. BLOCK_SIZE converts them to screen pixels.
 const camera = { x: 0, y: 0 };
-
 let zoom = 1;
 function getBlockSize() {
 	const BLOCK_SIZE = 10;
@@ -47,18 +55,7 @@ function toScreen(x: number, y: number) {
 	};
 }
 
-function resize() {
-	can.width = window.innerWidth;
-	can.height = window.innerHeight;
-	worldCan.width = can.width;
-	worldCan.height = can.height;
-}
-
 const poofs = new PoofSystem();
-
-resize();
-
-window.addEventListener("resize", resize);
 
 // Block palette: the selected button is outlined in the name-text colour.
 let selectedBlock = Block.PLASMA;
