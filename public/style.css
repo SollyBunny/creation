@@ -100,15 +100,22 @@ body {
 	bottom: var(--spacing);
 	background-color: #222222aa;
 	border-radius: var(--spacing);
-	height: 20em;
+	height: 40vmin;
 	display: flex;
 	flex-direction: column;
-	width: 60ch;
+	width: 30ch;
+	max-width: calc(100vw - 2 * var(--spacing));
+	transition: height 0.2s ease;
+}
+
+#chat:hover {
+    height: 80vh;
 }
 
 #chat-messages {
 	margin: calc(var(--spacing) * 0.75);
 	overflow-y: scroll;
+	word-wrap: break-word;
 }
 
 #chat-form {
