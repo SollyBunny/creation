@@ -14,8 +14,8 @@ export function logColored(...parts: LogColorPart[]) {
 		const text = typeof part === "string" ? part : part.text;
 		const color = typeof part === "string" ? defaultColor : part.color;
 		if (text === undefined) {
-			if (currentColor === defaultColor) currentColor = color;
 			defaultColor = color;
+			if (currentColor === defaultColor) currentColor = color;
 		}
 		if (color !== currentColor) {
 			msg += "%c";
@@ -23,7 +23,7 @@ export function logColored(...parts: LogColorPart[]) {
 			currentColor = color;
 		}
 		if (text) msg += text;
-	}
+    }
 	console.log(msg, ...styles);
 }
 
