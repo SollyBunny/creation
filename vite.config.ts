@@ -21,11 +21,11 @@ function protoPlugin(): Plugin {
 					`--ts_proto_out=${pathAbs("public", "src", "proto")}`,
 					"--ts_proto_opt=oneof=unions",
 					"-I",
-					pathAbs("creation", "v1"),
-					pathAbs("creation", "v1", "messages.proto"),
+					pathAbs("proto", "creation", "v1"),
+					pathAbs("proto", "creation", "v1", "messages.proto"),
 				],
 				{
-					cwd: pathAbs("."),
+					cwd: pathAbs("proto"),
 					stdio: "inherit",
 				},
 			);
