@@ -1,14 +1,12 @@
 import "./chat.ts";
 import { frameTiming, tickFrame } from "./frame-timing.ts";
 import "./map-polyfill.ts";
-import { wrap, wrappedDelta } from "./math.ts";
+import { clamp, wrap, wrappedDelta } from "./math.ts";
 import multi from "./multi/multi.ts";
 import { type Player } from "./player.ts";
 import { PoofSystem } from "./render/poof.ts";
 import { renderWorld } from "./render/world.ts";
 import { Block } from "./world.ts";
-
-import { BLOCK_SIZE } from "./world.ts";
 
 multi.connect();
 
@@ -30,23 +28,20 @@ if (!gl) alert("Failed to create webgl2 context");
 // Game coordinates are in blocks. BLOCK_SIZE converts them to screen pixels.
 const camera = { x: 0, y: 0 };
 
-// The original client applied one authoritative tile step every 250 ms while
-// rendering at 30 fps. Keep the same cadence for the local simulation.
-
-/** Snap a block-space camera position to whole screen pixels, so the world
- * texture is always sampled at the same sub-pixel phase and cannot flicker
- * by one texel as the player moves between positions. */
-function snapCamera(value: number) {
-	return Math.round(value * BLOCK_SIZE) / BLOCK_SIZE;
+let zoom = 1;
+function getBlockSize() {
+	const BLOCK_SIZE = 10;
+	return BLOCK_SIZE * zoom;
 }
 
 /** World-block position to screen pixels. */
 function toScreen(x: number, y: number) {
+	const blockSize = getBlockSize();
 	if (x === multi.me.x && y === multi.me.y)
-		return { x: can.width / 2, y: can.height / 2 + (multi.me.height / 2) * BLOCK_SIZE };
+		return { x: can.width / 2, y: can.height / 2 + (multi.me.height / 2) * blockSize };
 	return {
-		x: can.width / 2 + wrappedDelta(x - camera.x, multi.world.width) * BLOCK_SIZE,
-		y: can.height / 2 + wrappedDelta(y - camera.y, multi.world.width) * BLOCK_SIZE,
+		x: can.width / 2 + wrappedDelta(x - camera.x, multi.world.width) * blockSize,
+		y: can.height / 2 + wrappedDelta(y - camera.y, multi.world.width) * blockSize,
 	};
 }
 
@@ -135,8 +130,9 @@ let lastPaintCell: { x: number; y: number } | undefined = undefined; // last pai
 let paintBlock = Block.PLASMA;
 
 function paintAtScreen(sx: number, sy: number) {
-	const x = Math.floor(camera.x + (sx - can.width / 2) / BLOCK_SIZE);
-	const y = Math.floor(camera.y + (sy - can.height / 2) / BLOCK_SIZE);
+	const blockSize = getBlockSize();
+	const x = Math.floor(camera.x + (sx - can.width / 2) / blockSize);
+	const y = Math.floor(camera.y + (sy - can.height / 2) / blockSize);
 	if (lastPaintCell) {
 		// The line runs in block space, so it covers cells skipped by a fast
 		// cursor *and* by the camera moving with the player between frames.
@@ -196,9 +192,21 @@ window.addEventListener("keydown", (event) => {
 });
 window.addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
 window.addEventListener("blur", () => keys.clear());
+let rawZoom = 1;
+can.addEventListener("wheel", (event) => {
+	if (event.deltaY > 0) {
+		rawZoom -= 0.1;
+	} else if (event.deltaY < 0) {
+		rawZoom += 0.1;
+    }
+    rawZoom = clamp(rawZoom, 0.5, 2);
+    zoom = rawZoom * rawZoom;
+});
 
 function frame() {
 	if (!gl || !ctx) return;
+
+	const blockSize = getBlockSize();
 
 	const dt = tickFrame();
 	window.requestAnimationFrame(frame);
@@ -215,8 +223,8 @@ function frame() {
 	multi.update(dt);
 
 	poofs.update(dt);
-	camera.x = snapCamera(multi.me.x);
-	camera.y = snapCamera(multi.me.y - multi.me.height / 2);
+	camera.x = multi.me.x;
+	camera.y = multi.me.y - multi.me.height / 2;
 
 	// Keep painting while the button is held, even when the cursor is still:
 	// the camera follows the player, so the tile under it changes as we fall
@@ -226,7 +234,7 @@ function frame() {
 	frameTiming.deltaUpdate = performance.now() - deltaUpdateStart;
 
 	const deltaRenderGlStart = performance.now();
-	renderWorld(gl, multi.world, camera.x, camera.y, 1);
+	renderWorld(gl, multi.world, camera.x, camera.y, blockSize);
 	frameTiming.deltaRenderGl = performance.now() - deltaRenderGlStart;
 
 	const deltaRenderStart = performance.now();
@@ -241,11 +249,11 @@ function frame() {
 		render(multi.me);
 	}
 
-	renderLayer((player) => player.render(ctx, toScreen));
-	renderLayer((player) => player.renderSpeech(ctx, toScreen));
-	renderLayer((player) => player.renderName(ctx, toScreen));
+	renderLayer((player) => player.render(ctx, toScreen, blockSize));
+	renderLayer((player) => player.renderSpeech(ctx, toScreen, blockSize));
+	renderLayer((player) => player.renderName(ctx, toScreen, blockSize));
 
-	poofs.draw(ctx, toScreen);
+	poofs.draw(ctx, toScreen, blockSize);
 
 	const fps = (value: number) => (isFinite(value) ? value.toFixed(2) : "--");
 

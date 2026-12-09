@@ -1,8 +1,6 @@
 import init from "./wasm/tile_simulation_wasm.js";
 export { Block, World } from "./wasm/tile_simulation_wasm.js";
 
-export const BLOCK_SIZE = 10;
-
 if (typeof process !== "undefined") {
 	const { readFile } = await import("node:fs/promises");
 	await init({

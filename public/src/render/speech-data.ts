@@ -17,7 +17,7 @@ export const SPEECH = {
 	padding: 15,
 	maxWidth: 110,
 	lineHeight: 20,
-	anchorY: -65,
+	anchorY: 5,
 	fontSize: 13,
 	fontFamily: "Bitstream Vera Sans",
 	color: "#333333",

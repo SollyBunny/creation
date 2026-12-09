@@ -1,4 +1,4 @@
-import { Block, BLOCK_SIZE, type World } from "../world.ts";
+import { Block, type World } from "../world.ts";
 
 // Every material image is a 200x200 atlas of 10x10 px blocks (20 per side).
 const TILE_PX = 10;
@@ -273,7 +273,7 @@ export function renderWorld(
 	world: World,
 	cameraX: number,
 	cameraY: number,
-	scale: number,
+	blockSize: number,
 ) {
 	if (!gl) return;
 	const state = states.get(gl) || createState(gl);
@@ -292,7 +292,7 @@ export function renderWorld(
 	gl.useProgram(state.program);
 	gl.uniform2f(state.uniforms.resolution, width, height);
 	gl.uniform2f(state.uniforms.camera, cameraX, cameraY);
-	gl.uniform1f(state.uniforms.blockSize, BLOCK_SIZE * scale);
+	gl.uniform1f(state.uniforms.blockSize, blockSize);
 	gl.uniform2i(state.uniforms.worldSize, world.width, world.height);
 
 	gl.activeTexture(gl.TEXTURE0);

@@ -1,7 +1,6 @@
 import { frameTiming } from "../frame-timing.ts";
 import { type Player } from "../player.ts";
 import { type Vec2 } from "../types.ts";
-import { BLOCK_SIZE } from "../world.ts";
 import { PlankAnimator } from "./plank-render.mjs";
 import { ZAP_ORIGINS } from "./zap-origin-data.ts";
 
@@ -56,8 +55,8 @@ export function renderPlayer(
 	const visible = clip.visible;
 	const nail = ZAP_ORIGINS[visible.state]?.[visible.frame] ?? ZAP_ORIGINS.stand[0];
 	player.zapOrigin = {
-		x: ((player.flipped ? 1 : -1) * nail[0] * scale) / BLOCK_SIZE,
-		y: (nail[1] * scale) / BLOCK_SIZE,
+		x: (player.flipped ? 1 : -1) * nail[0] * scale,
+		y: nail[1] * scale,
 	};
 
 	ctx.save();

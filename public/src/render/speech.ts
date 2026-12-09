@@ -5,7 +5,8 @@
 // sized and placed by §0"§; the bubble follows the player at (x, y - 65) and
 // is mirrored when the player faces left (§;J§/§<5§ showSpeech).
 
-import { type Vec2 } from "../types.ts";
+import { type Player } from "../player.ts";
+import { type ToScreen } from "../types.ts";
 import { SPEECH } from "./speech-data.ts";
 
 const tailFill = new Path2D(SPEECH.tail[0]);
@@ -170,27 +171,25 @@ function drawBody(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
 	}
 }
 
-/** Draw one speech bubble anchored at the player's feet (screen pixels).
- * `flipped` mirrors the tail and moves the text to the left, as the original
- * does for left-facing players. */
 export function drawSpeech(
 	ctx: CanvasRenderingContext2D,
-	text: string,
-	{ x, y }: Vec2,
-	flipped: boolean,
-	color = SPEECH.color,
+	player: Player,
+	toScreen: ToScreen,
+	blockSize: number,
 ) {
-	x = Math.floor(x);
-	y = Math.floor(y);
+	// TODO: handle scaling properly
+	if (player.speechDuration <= 0 || !player.speech) return;
+	const pos = toScreen(player.x, player.y - player.height + SPEECH.anchorY / 10);
 
 	ctx.save();
-	ctx.translate(x, y + SPEECH.anchorY);
+	ctx.translate(pos.x, pos.y);
+	ctx.scale(blockSize / 10, blockSize / 10);
 
-	const layout = layoutSpeech(ctx, text, flipped);
+	const layout = layoutSpeech(ctx, player.speech, player.flipped);
 
 	ctx.save();
 	ctx.translate(layout.graphicX, 0);
-	if (flipped) ctx.scale(-1, 1);
+	if (player.flipped) ctx.scale(-1, 1);
 	ctx.fillStyle = "#ffffff";
 	ctx.strokeStyle = "rgba(255, 255, 255, 0.5019608)";
 	ctx.lineWidth = SPEECH.bodyStrokeWidth;
@@ -201,13 +200,12 @@ export function drawSpeech(
 	drawBody(ctx, SPEECH.bodyX, layout.bodyY, layout.bodyWidth, layout.bodyHeight);
 	ctx.restore();
 
-	ctx.fillStyle = color;
+	ctx.fillStyle = SPEECH.color;
 	ctx.font = FONT;
 	ctx.textAlign = "left";
 	ctx.textBaseline = "top";
-	for (let i = 0; i < layout.lines.length; i++) {
+	for (let i = 0; i < layout.lines.length; i++)
 		ctx.fillText(layout.lines[i], layout.textX, layout.textY + i * SPEECH.lineHeight);
-	}
 
 	ctx.restore();
 }

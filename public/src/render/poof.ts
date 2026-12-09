@@ -5,7 +5,6 @@
 // it as frame 30 begins, so frames 1-29 are visible.
 
 import { type ToScreen, type Vec2 } from "../types.ts";
-import { BLOCK_SIZE } from "../world.ts";
 import { PLANK_FPS } from "./plank-render.mjs";
 
 export const POOF_FRAME_MS = 1000 / PLANK_FPS;
@@ -43,8 +42,8 @@ export class PoofSystem {
 	}
 
 	/** Draw in the effects layer, before the zap that accompanies it. */
-	draw(ctx: CanvasRenderingContext2D, toScreen: ToScreen) {
-		const scale = BLOCK_SIZE / PNG_SIZE;
+	draw(ctx: CanvasRenderingContext2D, toScreen: ToScreen, blockSize: number) {
+		const scale = blockSize / PNG_SIZE;
 		for (const poof of this.poofs) {
 			const frame = Math.min(Math.floor(poof.age / POOF_FRAME_MS), POOF_FRAME_COUNT - 1);
 			const img = images[frame];

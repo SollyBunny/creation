@@ -6,7 +6,6 @@
 
 import { type Player } from "../player.ts";
 import { type ToScreen, type Vec2 } from "../types.ts";
-import { BLOCK_SIZE } from "../world.ts";
 import { PLANK_FPS } from "./plank-render.mjs";
 
 export const ZAP_FRAME_MS = 1000 / PLANK_FPS;
@@ -47,24 +46,27 @@ export class ZapSystem {
 	}
 
 	/** Draw after the player: the original effects layer is added last. */
-	draw(ctx: CanvasRenderingContext2D, player: Player, toScreen: ToScreen) {
+	draw(ctx: CanvasRenderingContext2D, player: Player, toScreen: ToScreen, blockSize: number) {
 		for (const zap of this.zaps) {
 			const frame = Math.min(Math.floor(zap.age / ZAP_FRAME_MS), ZAP_FRAME_COUNT - 1);
 			const img = images[frame];
 			if (!img?.complete || !img.naturalWidth) continue;
-			const origin = toScreen(player.x + player.zapOrigin.x, player.y + player.zapOrigin.y);
+			const origin = toScreen(
+				player.x + player.zapOrigin.x / blockSize,
+				player.y + player.zapOrigin.y / blockSize,
+			);
 			const dest = toScreen(zap.x + 0.5, zap.y + 0.5);
 			const dx = dest.x - origin.x;
 			const dy = dest.y - origin.y;
 			const distance = Math.hypot(dx, dy);
-			if (distance < BLOCK_SIZE) continue;
+			if (distance < blockSize) continue;
 			const angle = Math.atan2(dy, dx);
 			const width = distance;
 
 			ctx.save();
 			ctx.translate(origin.x, origin.y);
 			ctx.rotate(angle);
-			ctx.scale(width / ZAP_W, 1);
+			ctx.scale(width / ZAP_W, blockSize / ZAP_PNG_Y);
 			ctx.drawImage(img, ZAP_PNG_X, ZAP_PNG_Y);
 			ctx.restore();
 		}

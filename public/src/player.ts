@@ -6,7 +6,7 @@ import { renderPlayer } from "./render/player.ts";
 import { drawSpeech, speechDuration } from "./render/speech.ts";
 import { ZapSystem } from "./render/zap.ts";
 import type { ToScreen } from "./types.ts";
-import { BLOCK_SIZE, Block, type World } from "./world.ts";
+import { Block, type World } from "./world.ts";
 
 // Original physics from the v33 decomp, local-player class §;J§/§@$§.
 // The shipped AS is full of junk branches; `ffdec -deobfuscate max <swf> <out>`
@@ -277,24 +277,23 @@ export class Player {
 		this.speechDuration = speechDuration(msg) * 1000;
 	}
 
-	render(ctx: CanvasRenderingContext2D, toScreen: ToScreen) {
-		const h = this.height * BLOCK_SIZE;
+	render(ctx: CanvasRenderingContext2D, toScreen: ToScreen, blockSize: number) {
+		const h = this.height * blockSize;
 		const pos = toScreen(this.x, this.y);
 		renderPlayer(ctx, this, pos, h);
 		this.fire.draw(ctx, pos, h);
-		this.zaps.draw(ctx, this, toScreen);
+		this.zaps.draw(ctx, this, toScreen, blockSize);
 	}
 
-	renderSpeech(ctx: CanvasRenderingContext2D, toScreen: ToScreen) {
-		if (this.speechDuration <= 0 || !this.speech) return;
-		const pos = toScreen(this.x, this.y);
-		drawSpeech(ctx, this.speech, pos, this.flipped);
+	renderSpeech(ctx: CanvasRenderingContext2D, toScreen: ToScreen, blockSize: number) {
+		drawSpeech(ctx, this, toScreen, blockSize);
 	}
 
-	renderName(ctx: CanvasRenderingContext2D, toScreen: ToScreen) {
+	renderName(ctx: CanvasRenderingContext2D, toScreen: ToScreen, blockSize: number) {
 		const pos = toScreen(this.x, this.y + 1);
 		ctx.save();
-		ctx.translate(pos.x, pos.y);
+        ctx.translate(pos.x, pos.y);
+        ctx.scale(blockSize / 10, blockSize / 10);
 		ctx.font = '14px "Bitstream Vera Sans", sans-serif';
 		ctx.textAlign = "center";
 		ctx.textBaseline = "top";
