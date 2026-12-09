@@ -21,6 +21,7 @@ function protoPlugin(): Plugin {
 					`--ts_proto_out=${pathAbs("public", "src", "proto")}`,
 					"--ts_proto_opt=oneof=unions",
 					"--ts_proto_opt=globalThisPolyfill=true",
+					"--ts_proto_opt=initializeFieldsAsUndefined=false",
 					"-I",
 					pathAbs("proto", "creation", "v1"),
 					pathAbs("proto", "creation", "v1", "messages.proto"),
