@@ -116,7 +116,7 @@ form.addEventListener("submit", (event) => {
 	submit(event);
 });
 
-let typingTimeout: NodeJS.Timeout | undefined;
+let typingTimeout: ReturnType<typeof setTimeout> | undefined;
 
 function setTyping(typing: boolean) {
 	if (typingTimeout) clearTimeout(typingTimeout);

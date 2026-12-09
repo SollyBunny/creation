@@ -36,7 +36,7 @@ class Client {
 	#lastUpdate!: Partial<PlayerData>;
 	#pendingPlacements!: Placement[];
 
-	#reconnectTimeout: NodeJS.Timeout | undefined;
+	#reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
 
 	constructor() {
 		this.me.name = localStorage["creation/name"] || PLAYER_DEFAULT_NAME;

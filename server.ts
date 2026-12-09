@@ -29,7 +29,7 @@ class Room {
 	worldStepAccumulator = 0;
 	frameLastTime = performance.now();
 	nextHue = Math.floor(Math.random() * 360);
-	frameInterval: NodeJS.Timeout;
+	frameInterval: ReturnType<typeof setInterval>;
 
 	frame() {
 		const now = performance.now();

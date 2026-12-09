@@ -3,7 +3,8 @@
 	"compilerOptions": {
 		"module": "ESNext",
 		"moduleResolution": "Bundler",
-		"lib": ["ESNext", "DOM"]
+		"lib": ["ESNext", "DOM"],
+		"types": ["node"]
 	},
 	"include": ["./"],
 	"exclude": ["node_modules", "dist"]
