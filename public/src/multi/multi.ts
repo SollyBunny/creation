@@ -218,8 +218,13 @@ class Client {
 	chat(msg: string) {
 		this.#send({ $case: "chat", chat: { msg } });
 	}
-	rename(name: string) {
-		this.#send({ $case: "rename", rename: { name } });
+    rename(name: string) {
+        name = name.trim();
+        if (!name) return;
+        if (this.ws.readyState === WebSocket.OPEN)
+            this.#send({ $case: "rename", rename: { name } });
+        else
+            this.me.name = name;
 	}
 	place(x: number, y: number, block: number) {
 		if (this.ws.readyState === WebSocket.OPEN) this.#pendingPlacements.push({ x, y, block });
