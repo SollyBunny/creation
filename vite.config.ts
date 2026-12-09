@@ -59,7 +59,7 @@ function protoPlugin(): Plugin {
 				});
 
 				watcher.on("ready", () => {
-					console.log("Proto watch ready");
+					console.info("Proto watch ready");
 				});
 
 				watcher.on("error", (error) => {
@@ -67,8 +67,6 @@ function protoPlugin(): Plugin {
 				});
 
 				let working: Promise<void> | undefined;
-
-				watcher.on("raw", console.log);
 
 				watcher.on("all", async (event, file) => {
 					await working;
@@ -181,13 +179,13 @@ function wasmPlugin(): Plugin {
 
 		if (oldStamp === newStamp) return false;
 
-		console.log("WASM sources changed, rebuilding...");
+		console.info("WASM sources changed, rebuilding...");
 
 		try {
 			await build();
 			await fs.mkdir(out, { recursive: true });
 			await fs.writeFile(stamp, newStamp);
-			console.log("WASM build completed.");
+			console.info("WASM build completed.");
 			return true;
 		} catch (error) {
 			console.error("WASM rebuild failed:", error);
@@ -227,7 +225,7 @@ function wasmPlugin(): Plugin {
 				});
 
 				watcher.on("ready", () => {
-					console.log("WASM watch ready");
+					console.info("WASM watch ready");
 				});
 
 				watcher.on("error", (error) => {
