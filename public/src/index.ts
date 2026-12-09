@@ -10,6 +10,9 @@ import { Block } from "./world.ts";
 
 multi.connect();
 
+// @ts-expect-error https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error/stackTraceLimit
+Error.stackTraceLimit = 15;
+
 // @ts-expect-error Add global debug
 globalThis.debug = {
 	multi,

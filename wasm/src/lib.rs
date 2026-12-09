@@ -1,5 +1,10 @@
+use js_sys::{Function, Reflect, Uint8Array, global};
 use wasm_bindgen::prelude::*;
-use js_sys::Uint8Array;
+
+#[wasm_bindgen(start)]
+pub fn main() {
+    console_error_panic_hook::set_once();
+}
 
 #[wasm_bindgen]
 #[repr(u8)]
@@ -104,12 +109,32 @@ fn wrap(value: i32, size: usize) -> usize {
     value.rem_euclid(size as i32) as usize
 }
 
+fn now() -> f64 {
+    let performance = Reflect::get(
+        &global(),
+        &JsValue::from_str("performance"),
+    ).unwrap();
+
+    let now = Reflect::get(
+        &performance,
+        &JsValue::from_str("now"),
+    ).unwrap();
+
+    let now: &Function = now.dyn_ref().unwrap();
+
+    now.call0(&performance)
+        .unwrap()
+        .as_f64()
+        .unwrap()
+}
+
 #[wasm_bindgen]
 pub struct World {
     width: usize,
     height: usize,
     data: Vec<u8>,
     queued: Vec<u8>,
+    modified: f64,
 
     // Scratch state for one simulation step. Persistent tile state lives
     // entirely in `data`; these arrays are rebuilt each step.
@@ -125,11 +150,7 @@ pub struct World {
 #[wasm_bindgen]
 impl World {
     #[wasm_bindgen(constructor)]
-    pub fn new(
-        width: u32,
-        height: u32,
-        data: Option<Uint8Array>,
-    ) -> Result<World, JsValue> {
+    pub fn new(width: u32, height: u32, data: Option<Uint8Array>) -> Result<World, JsValue> {
         let width = width as usize;
         let height = height as usize;
 
@@ -141,7 +162,10 @@ impl World {
             .checked_mul(height)
             .ok_or_else(|| JsValue::from_str("World dimensions overflow"))?;
 
-        if data.as_ref().is_some_and(|data| data.length() as usize != len) {
+        if data
+            .as_ref()
+            .is_some_and(|data| data.length() as usize != len)
+        {
             return Err(JsValue::from_str("Input data doesn't match dimensions"));
         }
 
@@ -156,6 +180,7 @@ impl World {
             height,
             data,
             queued: vec![0; len],
+            modified: -f64::NEG_INFINITY,
             work: Vec::new(),
             active: Vec::new(),
             vacated: Vec::new(),
@@ -173,9 +198,12 @@ impl World {
 
     #[wasm_bindgen(getter)]
     pub fn data(&self) -> Uint8Array {
-        unsafe {
-            Uint8Array::view(&self.data)
-        }
+        unsafe { Uint8Array::view(&self.data) }
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn modified(&self) -> f64 {
+        return self.modified;
     }
 
     /// Width of the world.
@@ -195,6 +223,8 @@ impl World {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
         }
+
+        self.modified = now();
 
         let i = self.index(x, y);
         let old = self.data[i];
@@ -224,13 +254,13 @@ impl World {
 
     /// One simulation tick: reactions, support, movement, vacated cascade.
     pub fn step(&mut self) {
-        let len = self.data.len();
+        self.modified = now();
 
         // The original stamped each tile with a `stepNum` and skipped tiles
         // whose stamp already matched. A single "moved" bit cleared at the
         // start of every step does the same job. Secure survives between
         // steps (the original recomputes it in place), tendency persists too.
-        for i in 0..len {
+        for i in 0..self.data.len() {
             let b = self.data[i];
 
             if block_of(b) != Block::AIR as u8 {
@@ -254,9 +284,7 @@ impl World {
 
                 // §return§ gathers only insecure tiles; secure ones are
                 // excluded from reactions, security and movement.
-                if block_of(self.data[i]) != Block::AIR as u8
-                    && self.data[i] & FLAG_SECURE == 0
-                {
+                if block_of(self.data[i]) != Block::AIR as u8 && self.data[i] & FLAG_SECURE == 0 {
                     self.active.push(i);
                 }
             }
@@ -264,10 +292,8 @@ impl World {
 
         // §]3§: reactions, §!1§ security flood, §-$§ movement, vacancy cascade.
         let active_len = self.active.len();
-
         for k in 0..active_len {
-            let i = self.active[k];
-            self.react(i);
+            self.react(self.active[k]);
         }
 
         self.security_flood();
@@ -277,8 +303,7 @@ impl World {
         let active_len = self.active.len();
 
         for k in 0..active_len {
-            let i = self.active[k];
-            self.move_at(i, 0, false);
+            self.move_at(self.active[k], 0, false);
         }
 
         self.process_vacated();
@@ -363,9 +388,7 @@ impl World {
 
             let nb = self.data[idx];
 
-            if nb & FLAG_SECURE == 0
-                || matter_of(block_of(nb)) == Matter::LIQUID
-            {
+            if nb & FLAG_SECURE == 0 || matter_of(block_of(nb)) == Matter::LIQUID {
                 continue;
             }
 
@@ -433,8 +456,7 @@ impl World {
             // neighbours are occupied.
             let below = self.byte_wrapped(x, y + 1);
 
-            secure =
-                below & FLAG_SECURE != 0
+            secure = below & FLAG_SECURE != 0
                 && block_of(self.byte_wrapped(x - 1, y)) != Block::AIR as u8
                 && block_of(self.byte_wrapped(x + 1, y)) != Block::AIR as u8;
         } else if matter == Matter::RISING {
@@ -443,10 +465,7 @@ impl World {
             // above leaves it insecure and alive.
             let above = block_of(self.byte_wrapped(x, y - 1));
 
-            if above != 0
-                && above != Block::STEEL as u8
-                && above != Block::WATER as u8
-            {
+            if above != 0 && above != Block::STEEL as u8 && above != Block::WATER as u8 {
                 self.clear_cell(x, y);
                 return;
             }
@@ -500,11 +519,7 @@ impl World {
                 } else if nt == Block::LAVA as u8 {
                     // Raw bytecode recovers the label FFDec lost: the lava
                     // cell turns to rock and the water tile is removed.
-                    self.set_byte_wrapped(
-                        nx,
-                        ny,
-                        tile_byte(Block::ROCK, nx, ny),
-                    );
+                    self.set_byte_wrapped(nx, ny, tile_byte(Block::ROCK, nx, ny));
 
                     self.clear_cell(x, y);
                 }
@@ -513,18 +528,10 @@ impl World {
                     // Lava burns grass away (§&5§).
                     self.set_byte_wrapped(nx, ny, 0);
                 } else if nt == Block::DIRT as u8 {
-                    self.set_byte_wrapped(
-                        nx,
-                        ny,
-                        tile_byte(Block::LAVA, nx, ny),
-                    );
+                    self.set_byte_wrapped(nx, ny, tile_byte(Block::LAVA, nx, ny));
                 } else if nt == Block::WATER as u8 {
                     self.set_byte_wrapped(nx, ny, 0);
-                    self.set_byte_wrapped(
-                        x,
-                        y,
-                        tile_byte(Block::ROCK, x, y),
-                    );
+                    self.set_byte_wrapped(x, y, tile_byte(Block::ROCK, x, y));
                 }
             }
         }
@@ -563,20 +570,10 @@ impl World {
             let below = block_of(self.byte_wrapped(x, y + 1));
 
             if matter_of(below) == Matter::LIQUID
-                && (
-                    block_of(self.byte_wrapped(x, y + 2)) != Block::AIR as u8
-                    || block_of(self.byte_wrapped(x - side, y))
-                        != Block::AIR as u8
-                )
+                && (block_of(self.byte_wrapped(x, y + 2)) != Block::AIR as u8
+                    || block_of(self.byte_wrapped(x - side, y)) != Block::AIR as u8)
             {
-                moved = self.try_move(
-                    x,
-                    y,
-                    x + side,
-                    y + 1,
-                    depth,
-                    force,
-                );
+                moved = self.try_move(x, y, x + side, y + 1, depth, force);
             }
 
             if !moved {
@@ -603,13 +600,9 @@ impl World {
                 1
             };
 
-            let conductor = |t: u8| {
-                t == Block::STEEL as u8 || t == Block::WATER as u8
-            };
+            let conductor = |t: u8| t == Block::STEEL as u8 || t == Block::WATER as u8;
 
-            let c = |this: &Self, cx: i32, cy: i32| {
-                conductor(block_of(this.byte_wrapped(cx, cy)))
-            };
+            let c = |this: &Self, cx: i32, cy: i32| conductor(block_of(this.byte_wrapped(cx, cy)));
 
             let mut r = false;
             let mut found = false;
@@ -671,24 +664,14 @@ impl World {
     /** §]3§.moveTile. An occupied destination is displaced by recursively
      * calling the occupant's move() first; only liquids have a depth cap.
      * `force` mirrors the original's stepNum stamp on the displaced tile. */
-    fn try_move(
-        &mut self,
-        fx: i32,
-        fy: i32,
-        tx: i32,
-        ty: i32,
-        depth: usize,
-        force: bool,
-    ) -> bool {
+    fn try_move(&mut self, fx: i32, fy: i32, tx: i32, ty: i32, depth: usize, force: bool) -> bool {
         let sx = self.wrap_x(fx);
         let sy = self.wrap_y(fy);
 
         let src = self.index_usize(sx, sy);
         let b = self.data[src];
 
-        if block_of(b) == Block::AIR as u8
-            || (b & FLAG_MOVED != 0 && !force)
-        {
+        if block_of(b) == Block::AIR as u8 || (b & FLAG_MOVED != 0 && !force) {
             return false;
         }
 
@@ -699,9 +682,8 @@ impl World {
         let occupant = self.data[dst];
 
         if block_of(occupant) != Block::AIR as u8 {
-            if (
-                matter_of(block_of(b)) == Matter::LIQUID && depth >= 5
-            ) || occupant & (FLAG_SECURE | FLAG_MOVED) != 0
+            if (matter_of(block_of(b)) == Matter::LIQUID && depth >= 5)
+                || occupant & (FLAG_SECURE | FLAG_MOVED) != 0
             {
                 return false;
             }

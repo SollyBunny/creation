@@ -63,25 +63,19 @@ function commands(d) {
     return c;
 }
 
-const pathCache = new Map();
 function pathFor(cmds) {
-    const key = JSON.stringify(cmds);
-    let p = pathCache.get(key);
-    if (!p) {
-        p = new Path2D();
-        let x = 0, y = 0;
-        for (const c of cmds) {
-            switch (c[0]) {
-                case "M": x = c[1]; y = c[2]; p.moveTo(x, y); break;
-                case "L": x = c[1]; y = c[2]; p.lineTo(x, y); break;
-                case "H": x = c[1]; p.lineTo(x, y); break;
-                case "V": y = c[1]; p.lineTo(x, y); break;
-                case "Q": x = c[3]; y = c[4]; p.quadraticCurveTo(c[1], c[2], x, y); break;
-                case "C": x = c[5]; y = c[6]; p.bezierCurveTo(c[1], c[2], c[3], c[4], x, y); break;
-                case "Z": p.closePath(); break;
-            }
+    let p = new Path2D();
+    let x = 0, y = 0;
+    for (const c of cmds) {
+        switch (c[0]) {
+            case "M": x = c[1]; y = c[2]; p.moveTo(x, y); break;
+            case "L": x = c[1]; y = c[2]; p.lineTo(x, y); break;
+            case "H": x = c[1]; p.lineTo(x, y); break;
+            case "V": y = c[1]; p.lineTo(x, y); break;
+            case "Q": x = c[3]; y = c[4]; p.quadraticCurveTo(c[1], c[2], x, y); break;
+            case "C": x = c[5]; y = c[6]; p.bezierCurveTo(c[1], c[2], c[3], c[4], x, y); break;
+            case "Z": p.closePath(); break;
         }
-        pathCache.set(key, p);
     }
     return p;
 }
