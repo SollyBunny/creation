@@ -203,6 +203,14 @@ can.addEventListener("wheel", (event) => {
 	zoom = rawZoom * rawZoom;
 });
 
+function allButMeLast<T>(fn: (player: Player) => T): T {
+	for (const player of multi.players.values()) {
+		if (player === multi.me) continue;
+		fn(player);
+	}
+	return fn(multi.me);
+}
+
 function frame() {
 	if (!gl || !ctx) return;
 
@@ -219,8 +227,8 @@ function frame() {
 	multi.me.lr =
 		Number(keys.has("d") || keys.has("arrowright")) -
 		Number(keys.has("a") || keys.has("arrowleft"));
-	for (const player of multi.players.values()) player.update(dt, multi.world);
-	multi.update(dt);
+
+	if (allButMeLast((player) => player.update(dt, multi.world))) multi.update(dt);
 
 	poofs.update(dt);
 	camera.x = multi.me.x;
@@ -241,17 +249,9 @@ function frame() {
 
 	ctx.clearRect(0, 0, can.width, can.height);
 
-	function renderLayer(render: (player: Player) => void) {
-		for (const player of multi.players.values()) {
-			if (player === multi.me) continue;
-			render(player);
-		}
-		render(multi.me);
-	}
-
-	renderLayer((player) => player.render(ctx, toScreen, blockSize));
-	renderLayer((player) => player.renderSpeech(ctx, toScreen, blockSize));
-	renderLayer((player) => player.renderName(ctx, toScreen, blockSize));
+	allButMeLast((player) => player.render(ctx, toScreen, blockSize));
+	allButMeLast((player) => player.renderSpeech(ctx, toScreen, blockSize));
+	allButMeLast((player) => player.renderName(ctx, toScreen, blockSize));
 
 	poofs.draw(ctx, toScreen, blockSize);
 

@@ -288,6 +288,8 @@ export class Player {
 			this.typingAnimAccumulator = 0;
 			this.typingAnimStep = 0;
 		}
+
+		return steps;
 	}
 
 	speak(msg: string) {
