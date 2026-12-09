@@ -276,9 +276,8 @@ function frame() {
 		5,
 		20,
 	);
-	if (multi.connected()) {
+	if (multi.ws.readyState === WebSocket.OPEN)
 		drawOutlinedText(`rx ${fps(multi.rx)}k tx ${fps(multi.tx)}k`, 5, 35);
-	}
 
 	frameTiming.deltaRender = performance.now() - deltaRenderStart;
 }

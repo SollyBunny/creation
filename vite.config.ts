@@ -20,6 +20,7 @@ function protoPlugin(): Plugin {
 					`--plugin=protoc-gen-ts_proto=${protocPlugin}`,
 					`--ts_proto_out=${pathAbs("public", "src", "proto")}`,
 					"--ts_proto_opt=oneof=unions",
+					"--ts_proto_opt=globalThisPolyfill=true",
 					"-I",
 					pathAbs("proto", "creation", "v1"),
 					pathAbs("proto", "creation", "v1", "messages.proto"),

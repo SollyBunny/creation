@@ -36,12 +36,18 @@ message Placement {
 }
 
 message WorldData {
-	uint32 w = 1;
-	uint32 h = 2;
-	bytes d = 3;
+	uint32 width = 1;
+	uint32 height = 2;
+	bytes data = 3;
 }
 
 // Client -> server
+
+message ClientInit {
+	float x = 1;
+	float y = 2;
+	string name = 3;
+}
 
 message ClientUpdate {
 	optional float x = 1;
@@ -65,9 +71,10 @@ message ClientRename {
 
 message ClientMessage {
 	oneof payload {
-		ClientUpdate update = 1;
-		ClientChat chat = 2;
-		ClientRename rename = 3;
+		ClientInit init = 1;
+		ClientUpdate update = 2;
+		ClientChat chat = 3;
+		ClientRename rename = 4;
 	}
 }
 

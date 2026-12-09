@@ -3,14 +3,6 @@
 import { WebSocketServer, type WebSocket } from "ws";
 import { clamp, wrap } from "./public/src/math.ts";
 import {
-	ClientMessage,
-	type PlayerData,
-	ServerMessage,
-	type PlayerUpdate,
-	type ServerPlacement,
-	type ServerUpdate,
-} from "./public/src/proto/messages.ts";
-import {
 	MAX_CHAT_LENGTH,
 	MAX_NAME_LENGTH,
 	PLAYER_MAX_SPEED,
@@ -18,6 +10,13 @@ import {
 	SERVER_STEP_MS,
 	WORLD_STEP_MS,
 } from "./public/src/multi/shared.ts";
+import {
+	ClientMessage,
+	ServerMessage,
+	type PlayerData,
+	type PlayerUpdate,
+	type ServerUpdate,
+} from "./public/src/proto/messages.ts";
 import { Block, World } from "./public/src/world.ts";
 
 const BLOCK_MIN = Math.min(...Object.values(Block).filter((i) => typeof i === "number"));
@@ -40,7 +39,7 @@ class Room {
 		this.worldStepAccumulator %= WORLD_STEP_MS;
 
 		for (const player of this.players.values()) {
-			const update: ServerUpdate = { updates: [], blocks: [], step: false };
+			const update: ServerUpdate = { updates: [], step: false };
 			let updateEmpty = true;
 
 			{
@@ -150,29 +149,16 @@ class ServerPlayer implements PlayerData {
 		this.join();
 	}
 
-	join() {
-		this.ws.on("message", (msg) => {
-			this.rawmsg(msg);
-		});
-		this.ws.once("close", () => {
-			this.leave();
-		});
-
-		this.room.players.set(this.id, this);
-		console.log(`Connected ${this.id}`);
-
-		this.broadcast({
-			payload: { $case: "join", join: { id: this.id, name: this.name, hue: this.hue } },
-		});
+	sync() {
 		this.send({
 			payload: {
 				$case: "init",
 				init: {
 					id: this.id,
 					world: {
-						w: this.room.world.width,
-						h: this.room.world.height,
-						d: this.room.world.data,
+						width: this.room.world.width,
+						height: this.room.world.height,
+						data: this.room.world.data,
 					},
 					updates: Array.from(
 						this.room.players.entries().map(([id, playerData]) => ({
@@ -193,6 +179,29 @@ class ServerPlayer implements PlayerData {
 		});
 	}
 
+	rename(name: string) {
+		name = name.slice(0, MAX_NAME_LENGTH);
+		if (!name) return;
+		this.name = name;
+		this.broadcast({ payload: { $case: "rename", rename: { id: this.id, name } } }, true);
+	}
+
+	join() {
+		this.ws.on("message", (msg) => {
+			this.rawmsg(msg);
+		});
+		this.ws.once("close", () => {
+			this.leave();
+		});
+
+		this.room.players.set(this.id, this);
+		console.log(`Connected ${this.id}`);
+
+		this.broadcast({
+			payload: { $case: "join", join: { id: this.id, name: this.name, hue: this.hue } },
+		});
+	}
+
 	leave() {
 		this.room.players.delete(this.id);
 		console.log(`Disconnected ${this.id}`);
@@ -201,56 +210,84 @@ class ServerPlayer implements PlayerData {
 	}
 
 	msg(payload: ClientMessage["payload"]) {
-		if (payload?.$case === "update") {
-			const data = payload.update;
-			if ((["x", "y", "xv", "yv", "lr", "ud"] as const).find((k) => this[k] !== data[k])) {
-				this.update ??= {};
-				let different = false;
-				const prop = (k: keyof PlayerData, f?: (v: number) => number) => {
-					const raw = data[k];
-					if (raw === undefined) return;
-					let v = Number(raw);
-					if (!isFinite(v)) return;
-					v = f ? f(v) : v;
-					if (v !== this[k]) different = true;
-					(this.update![k] as number) = v;
+		switch (payload?.$case) {
+			case "init": {
+				const data = payload.init;
+                this.update ??= {
+                    x: data.x,
+                    y: data.y,
+                    xv: 0,
+                    yv: 0,
+                    ud: 0,
+                    lr: 0,
+                    psa: 0,
 				};
-				prop("x", (v) => wrap(v, this.room.world.width));
-				prop("y", (v) => wrap(v, this.room.world.height));
-				prop("xv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
-				prop("yv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
-				prop("lr", (v) => clamp(Math.floor(v), -1, 1));
-				prop("ud", (v) => clamp(Math.floor(v), -1, 1));
-				if (different) {
-					prop("psa", (v) => wrap(v, PLAYER_STEP_MS * 2));
-				} else {
-					delete this.update;
-				}
+                Object.assign(this, this.update);
+				if (data.name !== "?" && this.name !== data.name) this.rename(data.name);
+				this.sync();
+				break;
 			}
-			if (data.typing !== undefined) {
-				this.update ??= {};
-				this.update.typing = Boolean(data.typing);
-            }
-            if (data.blocks.length > 0) {
-                for (const placement of data.blocks) {
-                    placement.x = wrap(placement.x, this.room.world.width);
-                    placement.y = wrap(placement.y, this.room.world.height);
-                    placement.block = clamp(placement.block, BLOCK_MIN, BLOCK_MAX);
-                    this.room.world.place(placement.x, placement.y, placement.block);
-                }
-                this.broadcast({
-                    payload: { $case: "placement", placement: { id: this.id, blocks: data.blocks } }
-                }, true);
-            }
-		} else if (payload?.$case === "chat") {
-			const msg = payload.chat.msg.slice(0, MAX_CHAT_LENGTH);
-			if (!msg) return;
-			this.broadcast({ payload: { $case: "chat", chat: { id: this.id, msg } } }, true);
-		} else if (payload?.$case === "rename") {
-			const name = payload.rename.name.slice(0, MAX_NAME_LENGTH);
-			if (!name) return;
-			this.name = name;
-			this.broadcast({ payload: { $case: "rename", rename: { id: this.id, name } } }, true);
+			case "update": {
+				const data = payload.update;
+				if (
+					(["x", "y", "xv", "yv", "lr", "ud"] as const).find((k) => this[k] !== data[k])
+				) {
+					this.update ??= {};
+					let different = false;
+					const prop = (k: keyof PlayerData, f?: (v: number) => number) => {
+						const raw = data[k];
+						if (raw === undefined) return;
+						let v = Number(raw);
+						if (!isFinite(v)) return;
+						v = f ? f(v) : v;
+						if (v !== this[k]) different = true;
+						(this.update![k] as number) = v;
+					};
+					prop("x", (v) => wrap(v, this.room.world.width));
+					prop("y", (v) => wrap(v, this.room.world.height));
+					prop("xv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
+					prop("yv", (v) => clamp(v, -PLAYER_MAX_SPEED, PLAYER_MAX_SPEED));
+					prop("lr", (v) => clamp(Math.floor(v), -1, 1));
+					prop("ud", (v) => clamp(Math.floor(v), -1, 1));
+					if (different) {
+						prop("psa", (v) => wrap(v, PLAYER_STEP_MS * 2));
+					} else {
+						delete this.update;
+					}
+				}
+				if (data.typing !== undefined) {
+					this.update ??= {};
+					this.update.typing = Boolean(data.typing);
+				}
+				if (data.blocks.length > 0) {
+					for (const placement of data.blocks) {
+						placement.x = wrap(placement.x, this.room.world.width);
+						placement.y = wrap(placement.y, this.room.world.height);
+						placement.block = clamp(placement.block, BLOCK_MIN, BLOCK_MAX);
+						this.room.world.place(placement.x, placement.y, placement.block);
+					}
+					this.broadcast(
+						{
+							payload: {
+								$case: "placement",
+								placement: { id: this.id, blocks: data.blocks },
+							},
+						},
+						true,
+					);
+				}
+				break;
+			}
+			case "chat": {
+				const msg = payload.chat.msg.slice(0, MAX_CHAT_LENGTH);
+				if (!msg) return;
+				this.broadcast({ payload: { $case: "chat", chat: { id: this.id, msg } } }, true);
+				break;
+			}
+			case "rename": {
+				this.rename(payload.rename.name);
+				break;
+			}
 		}
 	}
 }

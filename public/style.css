@@ -103,7 +103,7 @@ body {
 	height: 40vmin;
 	display: flex;
 	flex-direction: column;
-	width: 30ch;
+	width: 31ch;
 	max-width: calc(100vw - 2 * var(--spacing));
 	transition: height 0.2s ease;
 }

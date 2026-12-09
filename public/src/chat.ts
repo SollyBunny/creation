@@ -1,5 +1,4 @@
-import type { LogColorPart } from "./log-color";
-import { logColored, renderColored } from "./log-color";
+import { logColored, renderColored, type LogColorPart } from "./log-color";
 import multi from "./multi/multi";
 import { MAX_CHAT_LENGTH } from "./multi/shared";
 import { type Vec2 } from "./types";
@@ -33,7 +32,7 @@ export function addSystemMessage(...parts: LogColorPart[]) {
 }
 
 addSystemMessage("Welcome to ", { color: "pink", text: "Creation!" });
-addSystemMessage("Hint: Try ", { color: "white", text: "/rename [new name]" });
+addSystemMessage("Hint: Try ", { color: "white", text: "/help" });
 
 function eventInside(event: UIEvent, element: Node) {
 	return event.target instanceof Node && element.contains(event.target);
@@ -52,18 +51,61 @@ function setFocus(event: Event, focus: boolean | undefined) {
 	}
 }
 
+const cmds: Map<string, { description: string; fn: (arg: string) => void }> = new Map();
+function makeCmd(name: string, description: string, fn: (arg: string) => void) {
+	cmds.set(name, { description, fn });
+}
+makeCmd("help", "List commands or show help about a specific command", (arg) => {
+    arg = (arg || "").trim().toLowerCase();
+    if (!arg) {
+        const parts: LogColorPart[] = ["Commands: "];
+        for (const cmd of cmds.keys()) {
+            if (parts.length !== 1)
+                parts.push(", ")
+            parts.push({ color: "white", text: `/${cmd}` });
+        }
+        addSystemMessage(...parts);
+        return;
+	}
+	const cmd = cmds.get(arg);
+	if (cmd)
+		addSystemMessage("Command ", { color: "white", text: `/${arg}` }, `: ${cmd.description}`);
+	else addSystemMessage("Unknown command: ", { color: "white", text: `/${arg}` });
+});
+makeCmd("rename", "Rename your plank", (arg) => {
+	multi.rename(arg);
+});
+makeCmd("connect", "Connect to the server if you have disconnected", () => {
+	if (multi.ws.readyState === WebSocket.CONNECTING)
+		addSystemMessage("Not connecting, already connecting");
+	else if (multi.ws.readyState === WebSocket.OPEN)
+		addSystemMessage("Not connecting, already connected");
+	else if (multi.ws.readyState === WebSocket.CLOSING)
+		addSystemMessage("Not connecting, currently closing");
+	else multi.connect();
+});
+makeCmd("disconnect", "Disconnect from the server so you can play offline", () => {
+	if (multi.ws.readyState === WebSocket.CLOSING)
+		addSystemMessage("Not disconnecting, already disconnecting");
+	else if (multi.ws.readyState === WebSocket.CLOSED)
+		addSystemMessage("Not disconnecting, already disconnected");
+	else multi.disconnect();
+});
+makeCmd("sync", "Sync your state with the server's state", () => {
+	if (multi.ws.readyState !== WebSocket.OPEN) addSystemMessage("Have to be connected to sync");
+	else multi.sync();
+});
+
 function submit(event: Event) {
 	const msg = input.value.trim();
 	input.value = "";
 	setFocus(event, false);
 	if (msg.length === 0) return;
 	if (msg.startsWith("/")) {
-		const [cmd, arg] = msg.replaceAll(/ +/g, " ").split(/ /);
-		if (cmd === "/rename") {
-			multi.rename(arg);
-		} else {
-			addSystemMessage(`Unknown command: `, { color: "white", text: cmd });
-		}
+		const words = msg.slice(1).replaceAll(/ +/g, " ").split(/ /);
+		const cmd = cmds.get(words[0].toLowerCase());
+		if (cmd) cmd.fn(words[1]);
+		else addSystemMessage("Unknown command: ", { color: "white", text: `/${words[0]}` });
 		return;
 	}
 	multi.chat(msg);
@@ -74,7 +116,7 @@ form.addEventListener("submit", (event) => {
 	submit(event);
 });
 
-let typingTimeout: ReturnType<typeof setTimeout> | undefined;
+let typingTimeout: NodeJS.Timeout | undefined;
 
 function setTyping(typing: boolean) {
 	if (typingTimeout) clearTimeout(typingTimeout);
