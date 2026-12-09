@@ -9,6 +9,7 @@ import {
 	MsgType,
 	PLAYER_MAX_SPEED,
 	PLAYER_STEP_MS,
+	SERVER_STEP_MS,
 	WORLD_STEP_MS,
 	type ClientMsg,
 	type ServerMsgMap,
@@ -91,7 +92,7 @@ class Room {
 	constructor() {
 		this.frameInterval = setInterval(() => {
 			this.frame();
-		}, PLAYER_STEP_MS * 2);
+		}, SERVER_STEP_MS);
 	}
 
 	destroy() {

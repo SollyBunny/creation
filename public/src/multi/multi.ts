@@ -7,6 +7,7 @@ import {
 	type ClientMsgMap,
 	MsgType,
 	PLAYER_DEFAULT_COLOR,
+	SERVER_STEP_MS,
 	type ServerMsg,
 	type ServerPlayerData,
 	type ServerPlayerUpdate,
@@ -139,6 +140,8 @@ function onrawmessage(event: MessageEvent<Uint8Array>) {
 	}
 }
 
+let stepAccumulator = 0;
+
 const multi = {
 	ws: undefined as WebSocket | undefined,
 	rx: 0,
@@ -177,11 +180,12 @@ const multi = {
 			rxSum = 0;
 			txSum = 0;
 		}
+		stepAccumulator += dt;
+		if (stepAccumulator < SERVER_STEP_MS) return;
+		stepAccumulator %= SERVER_STEP_MS;
 		const update: ClientMsgMap[MsgType.UPDATE] = {};
 		let different = false;
-		if (
-			(["x", "y", "xv", "yv", "lr", "ud"] as const).find((k) => multi.me[k] !== lastUpdate[k])
-		) {
+		if ((["lr", "ud"] as const).find((k) => multi.me[k] !== lastUpdate[k])) {
 			for (const k of ["x", "y", "xv", "yv", "lr", "ud", "psa"] as const)
 				update[k] = multi.me[k];
 			different = true;
