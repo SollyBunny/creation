@@ -21,9 +21,15 @@ const pendingPlacements: number[] = [];
 // Used when offline
 let worldStepAccumulator = 0;
 
+let rxSum = 0;
+let txSum = 0;
+let networkAccumulator = 0;
+
 function send<T extends keyof ClientMsgMap>(type: T, data: ClientMsgMap[T]) {
-	if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) return false;
-	multi.ws.send(BSON.serialize({ t: type, d: data }, { ignoreUndefined: true }));
+	if (!multi.connected()) return false;
+	const buf = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
+	txSum += buf.byteLength;
+	multi.ws!.send(buf);
 	return true;
 }
 
@@ -119,6 +125,7 @@ function onmessage({ type, data }: ServerMsg) {
 
 function onrawmessage(event: MessageEvent<Uint8Array>) {
 	try {
+		rxSum += event.data.byteLength;
 		const res = BSON.deserialize(event.data, {
 			promoteBuffers: true,
 		});
@@ -134,10 +141,13 @@ function onrawmessage(event: MessageEvent<Uint8Array>) {
 
 const multi = {
 	ws: undefined as WebSocket | undefined,
+	rx: 0,
+	tx: 0,
 	id: 0,
 	me: new Player(),
 	world: new World(1024, 1024),
 	players: new Map() as Map<number, Player>,
+	connected: () => multi.ws?.readyState === WebSocket.OPEN,
 	connect: () => {
 		multi.ws = new WebSocket(`${protocol}//${document.location.host}/ws`);
 		multi.ws.binaryType = "arraybuffer";
@@ -147,20 +157,25 @@ const multi = {
 		multi.ws.onclose = onclose;
 	},
 	place: (x: number, y: number, block: number) => {
-		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) {
-			placeBlock(multi.me, x, y, block);
-		} else {
-			pendingPlacements.push(x, y, block);
-		}
+		if (multi.connected()) pendingPlacements.push(x, y, block);
+		else placeBlock(multi.me, x, y, block);
 	},
 	update: (dt: number) => {
-		if (!multi.ws || multi.ws.readyState !== WebSocket.OPEN) {
+		if (!multi.connected()) {
 			worldStepAccumulator += dt;
 			if (worldStepAccumulator >= WORLD_STEP_MS) {
 				multi.world.step();
 				worldStepAccumulator %= WORLD_STEP_MS;
 			}
 			return;
+		}
+		networkAccumulator += dt;
+		if (networkAccumulator >= 1000) {
+			networkAccumulator %= 1000;
+			multi.rx = rxSum / 1000;
+			multi.tx = txSum / 1000;
+			rxSum = 0;
+			txSum = 0;
 		}
 		const update: ClientMsgMap[MsgType.UPDATE] = {};
 		let different = false;
