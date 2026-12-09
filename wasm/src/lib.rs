@@ -1,4 +1,4 @@
-use js_sys::{Function, Reflect, Uint8Array, global};
+use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(start)]
@@ -109,32 +109,13 @@ fn wrap(value: i32, size: usize) -> usize {
     value.rem_euclid(size as i32) as usize
 }
 
-fn now() -> f64 {
-    let performance = Reflect::get(
-        &global(),
-        &JsValue::from_str("performance"),
-    ).unwrap();
-
-    let now = Reflect::get(
-        &performance,
-        &JsValue::from_str("now"),
-    ).unwrap();
-
-    let now: &Function = now.dyn_ref().unwrap();
-
-    now.call0(&performance)
-        .unwrap()
-        .as_f64()
-        .unwrap()
-}
-
 #[wasm_bindgen]
 pub struct World {
     width: usize,
     height: usize,
     data: Vec<u8>,
     queued: Vec<u8>,
-    modified: f64,
+    modified: i32,
 
     // Scratch state for one simulation step. Persistent tile state lives
     // entirely in `data`; these arrays are rebuilt each step.
@@ -180,7 +161,7 @@ impl World {
             height,
             data,
             queued: vec![0; len],
-            modified: -f64::NEG_INFINITY,
+            modified: 0,
             work: Vec::new(),
             active: Vec::new(),
             vacated: Vec::new(),
@@ -202,7 +183,7 @@ impl World {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn modified(&self) -> f64 {
+    pub fn modified(&self) -> i32 {
         return self.modified;
     }
 
@@ -224,7 +205,7 @@ impl World {
             return;
         }
 
-        self.modified = now();
+        self.modified = self.modified.wrapping_add(1);
 
         let i = self.index(x, y);
         let old = self.data[i];
@@ -254,7 +235,7 @@ impl World {
 
     /// One simulation tick: reactions, support, movement, vacated cascade.
     pub fn step(&mut self) {
-        self.modified = now();
+        self.modified = self.modified.wrapping_add(1);
 
         // The original stamped each tile with a `stepNum` and skipped tiles
         // whose stamp already matched. A single "moved" bit cleared at the

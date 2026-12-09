@@ -185,7 +185,7 @@ function createState(gl: WebGL2RenderingContext) {
 		skyTex,
 		worldWidth: 0,
         worldHeight: 0,
-		worldModified: -Infinity,
+		worldModified: NaN,
 		ready: false,
 		uniforms: {
 			resolution: gl.getUniformLocation(program, "u_resolution"),
@@ -240,7 +240,7 @@ function createState(gl: WebGL2RenderingContext) {
 function uploadWorld(gl: WebGL2RenderingContext, state: RenderContext, world: World) {
 	const { width, height, data } = world;
 	gl.bindTexture(gl.TEXTURE_2D, state.worldTex);
-	if (state.worldWidth === width && state.worldHeight === height && world.modified > state.worldModified) {
+	if (state.worldWidth === width && state.worldHeight === height && world.modified !== state.worldModified) {
         gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, data);
         state.worldModified = world.modified;
 	} else {
