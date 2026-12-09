@@ -53,7 +53,7 @@ function protoPlugin(): Plugin {
 			void (async () => {
 				const { default: chokidar } = await import("chokidar");
 
-				const watcher = chokidar.watch(pathAbs("creation"), {
+				const watcher = chokidar.watch(pathAbs("proto"), {
 					ignoreInitial: true,
 					persistent: false,
 				});
