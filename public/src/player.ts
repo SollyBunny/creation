@@ -1,6 +1,11 @@
 // Player state, physics and input. All coordinates are in blocks.
 import { clamp, wrap } from "./math.ts";
-import { PLAYER_DEFAULT_COLOR, PLAYER_MAX_SPEED, PLAYER_STEP_MS } from "./multi/shared.ts";
+import {
+	PLAYER_DEFAULT_COLOR,
+	PLAYER_DEFAULT_NAME,
+	PLAYER_MAX_SPEED,
+	PLAYER_STEP_MS,
+} from "./multi/shared.ts";
 import { FireSystem } from "./render/fire.ts";
 import { renderPlayer } from "./render/player.ts";
 import { drawSpeech, speechDuration } from "./render/speech.ts";
@@ -63,7 +68,7 @@ const COLLISION_OF = {
 
 export class Player {
 	// Synced by server
-	name = "?";
+	name = PLAYER_DEFAULT_NAME;
 	hue: number | undefined = undefined;
 	x = 0;
 	y = 0;

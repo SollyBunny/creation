@@ -72,6 +72,7 @@ makeCmd("help", "List commands or show help about a specific command", (arg) => 
 	else addSystemMessage("Unknown command: ", { color: "white", text: `/${arg}` });
 });
 makeCmd("rename", "Rename your plank", (arg) => {
+	localStorage["creation/name"] = arg;
 	multi.rename(arg);
 });
 makeCmd("connect", "Connect to the server if you have disconnected", () => {

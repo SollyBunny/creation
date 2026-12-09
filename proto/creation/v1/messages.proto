@@ -98,8 +98,10 @@ message ServerPlacement {
 
 message ServerJoin {
 	uint32 id = 1;
-	string name = 2;
-	float hue = 3;
+	float x = 2;
+	float y = 3;
+	string name = 4;
+	float hue = 5;
 }
 
 message ServerLeave {

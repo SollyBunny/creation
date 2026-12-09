@@ -10,7 +10,12 @@ import {
 	type PlayerUpdate,
 } from "../proto/messages.ts";
 import { World } from "../world.ts";
-import { PLAYER_DEFAULT_COLOR, SERVER_STEP_MS, WORLD_STEP_MS } from "./shared.ts";
+import {
+	PLAYER_DEFAULT_COLOR,
+	PLAYER_DEFAULT_NAME,
+	SERVER_STEP_MS,
+	WORLD_STEP_MS,
+} from "./shared.ts";
 
 class Client {
 	ws: WebSocket | { readyState: WebSocket["CLOSED"] } = { readyState: WebSocket.CLOSED };
@@ -34,6 +39,7 @@ class Client {
 	#reconnectTimeout: NodeJS.Timeout | undefined;
 
 	constructor() {
+		this.me.name = localStorage["creation/name"] || PLAYER_DEFAULT_NAME;
 		this.#reset();
 		this.connect();
 	}
@@ -161,6 +167,8 @@ class Client {
 				const player = this.players.getOrInsertComputed(data.id, () =>
 					data.id === this.id ? this.me : new Player(),
 				);
+				player.x = data.x;
+				player.y = data.y;
 				player.name = data.name;
 				player.hue = data.hue;
 				addSystemMessage("Welcome, ", { color: player.chatColor, text: player.name }, "!");
@@ -218,13 +226,12 @@ class Client {
 	chat(msg: string) {
 		this.#send({ $case: "chat", chat: { msg } });
 	}
-    rename(name: string) {
-        name = name.trim();
-        if (!name) return;
-        if (this.ws.readyState === WebSocket.OPEN)
-            this.#send({ $case: "rename", rename: { name } });
-        else
-            this.me.name = name;
+	rename(name: string) {
+		name = name.trim();
+		if (!name) return;
+		if (this.ws.readyState === WebSocket.OPEN)
+			this.#send({ $case: "rename", rename: { name } });
+		else this.me.name = name;
 	}
 	place(x: number, y: number, block: number) {
 		if (this.ws.readyState === WebSocket.OPEN) this.#pendingPlacements.push({ x, y, block });

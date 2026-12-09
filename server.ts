@@ -5,6 +5,7 @@ import { clamp, wrap } from "./public/src/math.ts";
 import {
 	MAX_CHAT_LENGTH,
 	MAX_NAME_LENGTH,
+	PLAYER_DEFAULT_NAME,
 	PLAYER_MAX_SPEED,
 	PLAYER_STEP_MS,
 	SERVER_STEP_MS,
@@ -84,6 +85,13 @@ class Room {
 	destroy() {
 		clearInterval(this.frameInterval);
 	}
+
+	newId() {
+		for (let i = 0; i < 64; ++i) {
+			if (this.players.has(i)) continue;
+			return i;
+		}
+	}
 }
 
 class ServerPlayer implements PlayerData {
@@ -114,41 +122,25 @@ class ServerPlayer implements PlayerData {
 		}
 	}
 
-	rawmsg(msg: WebSocket.RawData) {
-		let payload: ClientMessage["payload"];
-		try {
-			const buffer = Buffer.isBuffer(msg)
-				? msg
-				: Array.isArray(msg)
-					? Buffer.concat(msg)
-					: Buffer.from(msg);
-			payload = ClientMessage.decode(buffer).payload;
-		} catch {
-			this.ws.close(1007, "Invalid protobuf");
-			return;
-		}
-		try {
-			this.msg(payload);
-		} catch (e) {
-			console.error(e);
-			this.ws.close(1011, "Server error");
-		}
-	}
-
-	constructor(room: Room, ws: WebSocket, id: number) {
+	constructor(room: Room, ws: WebSocket, id: number, x: number, y: number, name: string) {
 		this.room = room;
-		for (let i = 1; i < 100; ++i) {
-			this.name = `Plank #${i}`;
-			if (!room.players.values().find((p) => p.name === this.name)) break;
-		}
+		this.ws = ws;
+		this.id = id;
+		this.x = wrap(x, this.room.world.width);
+		this.y = wrap(y, this.room.world.height);
+		this.rename(name);
 		this.hue = room.nextHue;
 		room.nextHue = (room.nextHue + 10 + Math.random() * 200) % 360;
 
-		this.ws = ws;
-		this.id = id;
-		this.join();
-	}
+		this.broadcast({
+			payload: { $case: "join", join: { id: this.id, x, y, name: this.name, hue: this.hue } },
+		});
+		this.room.players.set(this.id, this);
+		this.ws.once("close", () => this.leave());
+		this.sync();
 
+		console.log(`Connected ${this.name}`);
+	}
 	sync() {
 		this.send({
 			payload: {
@@ -180,49 +172,40 @@ class ServerPlayer implements PlayerData {
 	}
 
 	rename(name: string) {
-		name = name.slice(0, MAX_NAME_LENGTH);
-		if (!name) return;
+		name = name.trim().replaceAll(/\s+/g, " ").slice(0, MAX_NAME_LENGTH);
+		if (!name) name = PLAYER_DEFAULT_NAME;
+        let i = 1;
+		while (
+			this.room.players.values().find((p) => p !== this && p.name === name) &&
+			i < 100
+		)
+            name = name.replace(/(\s+)?([#\d]+)?$/, ` #${i++}`);
+        if (this.name === name)
+            return;
 		this.name = name;
 		this.broadcast({ payload: { $case: "rename", rename: { id: this.id, name } } }, true);
 	}
 
-	join() {
-		this.ws.on("message", (msg) => {
-			this.rawmsg(msg);
-		});
-		this.ws.once("close", () => {
-			this.leave();
-		});
-
-		this.room.players.set(this.id, this);
-		console.log(`Connected ${this.id}`);
-
-		this.broadcast({
-			payload: { $case: "join", join: { id: this.id, name: this.name, hue: this.hue } },
-		});
-	}
-
 	leave() {
 		this.room.players.delete(this.id);
-		console.log(`Disconnected ${this.id}`);
-
 		this.broadcast({ payload: { $case: "leave", leave: { id: this.id } } });
+		console.log(`Disconnected ${this.name}`);
 	}
 
 	msg(payload: ClientMessage["payload"]) {
 		switch (payload?.$case) {
 			case "init": {
 				const data = payload.init;
-                this.update ??= {
-                    x: data.x,
-                    y: data.y,
-                    xv: 0,
-                    yv: 0,
-                    ud: 0,
-                    lr: 0,
-                    psa: 0,
+				this.update = {
+					x: data.x,
+					y: data.y,
+					xv: 0,
+					yv: 0,
+					ud: 0,
+					lr: 0,
+					psa: 0,
 				};
-                Object.assign(this, this.update);
+				Object.assign(this, this.update);
 				if (data.name !== "?" && this.name !== data.name) this.rename(data.name);
 				this.sync();
 				break;
@@ -292,6 +275,64 @@ class ServerPlayer implements PlayerData {
 	}
 }
 
+class Client {
+	room: Room;
+	ws: WebSocket;
+	player: ServerPlayer | undefined;
+	initTimer = setTimeout(() => this.ws.close(1008, "Forgot to send init packet"), 1000);
+
+	rawmsg(msg: WebSocket.RawData) {
+		let payload: ClientMessage["payload"];
+		try {
+			const buffer = Buffer.isBuffer(msg)
+				? msg
+				: Array.isArray(msg)
+					? Buffer.concat(msg)
+					: Buffer.from(msg);
+			payload = ClientMessage.decode(buffer).payload;
+		} catch {
+			this.ws.close(1007, "Invalid protobuf");
+			return;
+		}
+		try {
+			this.msg(payload);
+		} catch (e) {
+			console.error(e);
+			this.ws.close(1011, "Server error");
+		}
+	}
+
+	msg(payload: ClientMessage["payload"]) {
+		if (this.player) {
+			this.player.msg(payload);
+		} else {
+			if (payload?.$case !== "init") {
+				this.ws.close(1008, "Init packet must be sent first");
+				return;
+			}
+			try {
+				const id = this.room.newId();
+				if (id === undefined) {
+					this.ws.close(1013, "Room is full");
+					return;
+				}
+				const { x, y, name } = payload.init;
+				this.player = new ServerPlayer(this.room, this.ws, id, x, y, name);
+				if (this.initTimer) clearTimeout(this.initTimer);
+			} catch (e) {
+				console.error(e);
+				this.ws.close(1011, "Failed to init player");
+			}
+		}
+	}
+
+	constructor(room: Room, ws: WebSocket) {
+		this.room = room;
+		this.ws = ws;
+		this.ws.on("message", (msg) => this.rawmsg(msg));
+	}
+}
+
 export default function server() {
 	const wss = new WebSocketServer({
 		noServer: true,
@@ -299,20 +340,8 @@ export default function server() {
 
 	const room = new Room();
 
-	function newId() {
-		for (let i = 0; i < 32; ++i) {
-			if (room.players.has(i)) continue;
-			return i;
-		}
-	}
-
 	wss.on("connection", (ws, _req) => {
-		const id = newId();
-		if (id === undefined) {
-			ws.close(1013, "Too many players");
-			return;
-		}
-		new ServerPlayer(room, ws, id);
+		new Client(room, ws);
 	});
 
 	wss.on("close", () => {
