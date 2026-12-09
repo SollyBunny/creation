@@ -12,8 +12,8 @@ export interface ServerPlayerData {
 	yv: number;
 	ud: number;
 	lr: number;
-    psa: number;
-    typing: boolean;
+	psa: number;
+	typing: boolean;
 }
 
 export type ServerPlayerUpdate = Partial<ServerPlayerData> & {

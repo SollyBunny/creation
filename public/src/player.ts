@@ -71,8 +71,8 @@ export class Player {
 	yv = 0;
 	lr = 0;
 	ud = 0;
-    psa = 0;
-    typing = false;
+	psa = 0;
+	typing = false;
 
 	height = 7;
 	walking = false;
@@ -87,10 +87,10 @@ export class Player {
 	zaps = new ZapSystem();
 
 	speech: string | undefined = undefined;
-    speechDuration: number = 0;
+	speechDuration: number = 0;
 
-    typingAnimStep: number = 0;
-    typingAnimAccumulator: number = 0;
+	typingAnimStep: number = 0;
+	typingAnimAccumulator: number = 0;
 
 	get chatColor() {
 		return this.hue === undefined ? PLAYER_DEFAULT_COLOR : `hsl(${this.hue}, 75%, 50%)`;
@@ -275,19 +275,19 @@ export class Player {
 		for (let i = 0; i < steps; ++i) this.step(PLAYER_STEP_MS, world);
 		this.fire.update(dt, this.burn > 0);
 		this.zaps.update(dt);
-        this.speechDuration = Math.max(0, this.speechDuration - dt);
+		this.speechDuration = Math.max(0, this.speechDuration - dt);
 
-        if (this.typing) {
-            this.typingAnimAccumulator += dt;
-            if (this.typingAnimAccumulator > TYPING_ANIMATION_TIME) {
-                this.typingAnimAccumulator %= TYPING_ANIMATION_TIME;
-                this.typingAnimStep += 1;
-                this.typingAnimStep %= 3;
-            }
-        } else {
-            this.typingAnimAccumulator = 0;
-            this.typingAnimStep = 0;
-        }
+		if (this.typing) {
+			this.typingAnimAccumulator += dt;
+			if (this.typingAnimAccumulator > TYPING_ANIMATION_TIME) {
+				this.typingAnimAccumulator %= TYPING_ANIMATION_TIME;
+				this.typingAnimStep += 1;
+				this.typingAnimStep %= 3;
+			}
+		} else {
+			this.typingAnimAccumulator = 0;
+			this.typingAnimStep = 0;
+		}
 	}
 
 	speak(msg: string) {
@@ -295,7 +295,7 @@ export class Player {
 		this.speechDuration = speechDuration(msg) * 1000;
 	}
 
-    render(ctx: CanvasRenderingContext2D, toScreen: ToScreen, blockSize: number) {
+	render(ctx: CanvasRenderingContext2D, toScreen: ToScreen, blockSize: number) {
 		const h = this.height * blockSize;
 		const pos = toScreen(this.x, this.y);
 		renderPlayer(ctx, this, pos, h);
@@ -303,22 +303,19 @@ export class Player {
 		this.zaps.draw(ctx, this, toScreen, blockSize);
 	}
 
-    renderSpeech(ctx: CanvasRenderingContext2D, toScreen: ToScreen, blockSize: number) {
-        let text: string;
-        if (this.speechDuration > 0 && this.speech)
-            text = this.speech;
-        else if (this.typing)
-            text = ".".repeat(this.typingAnimStep + 1);
-        else
-            return;
+	renderSpeech(ctx: CanvasRenderingContext2D, toScreen: ToScreen, blockSize: number) {
+		let text: string;
+		if (this.speechDuration > 0 && this.speech) text = this.speech;
+		else if (this.typing) text = ".".repeat(this.typingAnimStep + 1);
+		else return;
 		drawSpeech(ctx, text, this, toScreen, blockSize);
 	}
 
 	renderName(ctx: CanvasRenderingContext2D, toScreen: ToScreen, blockSize: number) {
 		const pos = toScreen(this.x, this.y + 1);
 		ctx.save();
-        ctx.translate(pos.x, pos.y);
-        ctx.scale(blockSize / 10, blockSize / 10);
+		ctx.translate(pos.x, pos.y);
+		ctx.scale(blockSize / 10, blockSize / 10);
 		ctx.font = '14px "Bitstream Vera Sans", sans-serif';
 		ctx.textAlign = "center";
 		ctx.textBaseline = "top";

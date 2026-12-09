@@ -198,9 +198,9 @@ can.addEventListener("wheel", (event) => {
 		rawZoom -= 0.1;
 	} else if (event.deltaY < 0) {
 		rawZoom += 0.1;
-    }
-    rawZoom = clamp(rawZoom, 0.5, 2);
-    zoom = rawZoom * rawZoom;
+	}
+	rawZoom = clamp(rawZoom, 0.5, 2);
+	zoom = rawZoom * rawZoom;
 });
 
 function frame() {

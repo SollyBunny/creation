@@ -172,7 +172,7 @@ function drawBody(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
 }
 
 export function drawSpeech(
-    ctx: CanvasRenderingContext2D,
+	ctx: CanvasRenderingContext2D,
 	text: string,
 	player: Player,
 	toScreen: ToScreen,

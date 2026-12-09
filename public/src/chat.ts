@@ -77,23 +77,21 @@ form.addEventListener("submit", (event) => {
 let typingTimeout: ReturnType<typeof setTimeout> | undefined;
 
 function setTyping(typing: boolean) {
-    if (typingTimeout)
-        clearTimeout(typingTimeout);
-    if (typing)
-        typingTimeout = setTimeout(() => {
-            multi.me.typing = false;
-        }, 5000);
-    multi.me.typing = typing;
+	if (typingTimeout) clearTimeout(typingTimeout);
+	if (typing)
+		typingTimeout = setTimeout(() => {
+			multi.me.typing = false;
+		}, 5000);
+	multi.me.typing = typing;
 }
 
 input.addEventListener("input", () => {
-    setTyping(true);
+	setTyping(true);
 	if (input.value.length > MAX_CHAT_LENGTH) input.value = input.value.slice(0, MAX_CHAT_LENGTH);
 });
 
 input.addEventListener("focus", () => setTyping(true));
 input.addEventListener("blur", () => setTyping(false));
-
 
 // enter to focus or send
 // t focuses but doesn't send

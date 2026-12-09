@@ -111,8 +111,8 @@ class ServerPlayer implements ServerPlayerData {
 	yv = 0;
 	lr = 0;
 	ud = 0;
-    psa = 0;
-    typing = false;
+	psa = 0;
+	typing = false;
 	update: Partial<ServerPlayerUpdate> | undefined = undefined;
 
 	send<T extends keyof ServerMsgMap>(type: T, data: ServerMsgMap[T]) {
@@ -236,10 +236,10 @@ class ServerPlayer implements ServerPlayerData {
 				} else {
 					delete this.update;
 				}
-            }
-            if ("typing" in data) {
-                this.update ??= {};
-                this.update.typing = Boolean(data.typing);
+			}
+			if ("typing" in data) {
+				this.update ??= {};
+				this.update.typing = Boolean(data.typing);
 			}
 			if ("blocks" in data) {
 				const b = data.blocks;
@@ -258,7 +258,7 @@ class ServerPlayer implements ServerPlayerData {
 					this.room.pendingPlacements.push(y);
 					this.room.pendingPlacements.push(block);
 				}
-            }
+			}
 		} else if (type === MsgType.CHAT) {
 			const msg = String(data.msg).slice(0, MAX_CHAT_LENGTH);
 			if (!msg) return;
