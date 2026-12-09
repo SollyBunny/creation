@@ -56,16 +56,15 @@ function makeCmd(name: string, description: string, fn: (arg: string) => void) {
 	cmds.set(name, { description, fn });
 }
 makeCmd("help", "List commands or show help about a specific command", (arg) => {
-    arg = (arg || "").trim().toLowerCase();
-    if (!arg) {
-        const parts: LogColorPart[] = ["Commands: "];
-        for (const cmd of cmds.keys()) {
-            if (parts.length !== 1)
-                parts.push(", ")
-            parts.push({ color: "white", text: `/${cmd}` });
-        }
-        addSystemMessage(...parts);
-        return;
+	arg = (arg || "").trim().toLowerCase();
+	if (!arg) {
+		const parts: LogColorPart[] = ["Commands: "];
+		for (const cmd of cmds.keys()) {
+			if (parts.length !== 1) parts.push(", ");
+			parts.push({ color: "white", text: `/${cmd}` });
+		}
+		addSystemMessage(...parts);
+		return;
 	}
 	const cmd = cmds.get(arg);
 	if (cmd)
@@ -127,9 +126,11 @@ function setTyping(typing: boolean) {
 	multi.me.typing = typing;
 }
 
+input.value = localStorage.getItem("creation/chat") || "";
 input.addEventListener("input", () => {
 	setTyping(true);
 	if (input.value.length > MAX_CHAT_LENGTH) input.value = input.value.slice(0, MAX_CHAT_LENGTH);
+	localStorage.setItem("creation/chat", input.value);
 });
 
 input.addEventListener("focus", () => setTyping(true));
