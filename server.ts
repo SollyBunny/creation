@@ -1,20 +1,22 @@
 #!/usr/bin/env -S node --experimental-strip-types
 
-import { BSON } from "bson";
 import { WebSocketServer, type WebSocket } from "ws";
 import { clamp, wrap } from "./public/src/math.ts";
 import {
+	ClientMessage,
+	type PlayerData,
+	ServerMessage,
+	type PlayerUpdate,
+	type ServerPlacement,
+	type ServerUpdate,
+} from "./public/src/proto/messages.ts";
+import {
 	MAX_CHAT_LENGTH,
 	MAX_NAME_LENGTH,
-	MsgType,
 	PLAYER_MAX_SPEED,
 	PLAYER_STEP_MS,
 	SERVER_STEP_MS,
 	WORLD_STEP_MS,
-	type ClientMsg,
-	type ServerMsgMap,
-	type ServerPlayerData,
-	type ServerPlayerUpdate,
 } from "./public/src/multi/shared.ts";
 import { Block, World } from "./public/src/world.ts";
 
@@ -24,8 +26,7 @@ const BLOCK_MAX = Math.max(...Object.values(Block).filter((i) => typeof i === "n
 class Room {
 	world = new World(1024, 1024);
 	players: Map<number, ServerPlayer> = new Map();
-	// id, x, y, block
-	pendingPlacements: number[] = [];
+	pendingPlacements: ServerPlacement[] = [];
 	worldStepAccumulator = 0;
 	frameLastTime = performance.now();
 	nextHue = Math.floor(Math.random() * 360);
@@ -40,11 +41,11 @@ class Room {
 		this.worldStepAccumulator %= WORLD_STEP_MS;
 
 		for (const player of this.players.values()) {
-			const update: ServerMsgMap[MsgType.UPDATE] = {};
+			const update: ServerUpdate = { updates: [], blocks: [], step: false };
 			let updateEmpty = true;
 
 			{
-				const updates: ServerPlayerUpdate[] = [];
+				const updates: PlayerUpdate[] = [];
 				let updatesEmpty = true;
 				for (const other of this.players.values()) {
 					if (other === player) continue;
@@ -71,19 +72,15 @@ class Room {
 				updateEmpty = false;
 			}
 
-			if (!updateEmpty) player.send(MsgType.UPDATE, update);
+			if (!updateEmpty) player.send({ payload: { $case: "update", update } });
 		}
 		for (const player of this.players.values()) {
 			if (!player.update) continue;
 			Object.assign(player, player.update);
 			delete player.update;
 		}
-		for (let i = 0; i < this.pendingPlacements.length /* empty */;) {
-			const _id = this.pendingPlacements[i++];
-			const x = this.pendingPlacements[i++];
-			const y = this.pendingPlacements[i++];
-			const block = this.pendingPlacements[i++];
-			this.world.place(x, y, block);
+		for (const placement of this.pendingPlacements) {
+			this.world.place(placement.x, placement.y, placement.block);
 		}
 		this.pendingPlacements.length = 0;
 		if (step) this.world.step();
@@ -100,7 +97,7 @@ class Room {
 	}
 }
 
-class ServerPlayer implements ServerPlayerData {
+class ServerPlayer implements PlayerData {
 	room: Room;
 	ws: WebSocket;
 	id: number;
@@ -114,42 +111,35 @@ class ServerPlayer implements ServerPlayerData {
 	ud = 0;
 	psa = 0;
 	typing = false;
-	update: Partial<ServerPlayerUpdate> | undefined = undefined;
+	update: Partial<PlayerUpdate> | undefined = undefined;
 
-	send<T extends keyof ServerMsgMap>(type: T, data: ServerMsgMap[T]) {
-		const msg = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
-		this.ws.send(msg);
+	send(msg: ServerMessage) {
+		this.ws.send(ServerMessage.encode(msg).finish());
 	}
 
-	broadcast<T extends keyof ServerMsgMap>(type: T, data: ServerMsgMap[T], myself?: boolean) {
-		const msg = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
+	broadcast(msg: ServerMessage, myself?: boolean) {
+		const buf = ServerMessage.encode(msg).finish();
 		for (const player of this.room.players.values()) {
 			if (!myself && player === this) continue;
-			player.ws.send(msg);
+			player.ws.send(buf);
 		}
 	}
 
 	rawmsg(msg: WebSocket.RawData) {
-		let type, data;
+		let payload: ClientMessage["payload"];
 		try {
 			const buffer = Buffer.isBuffer(msg)
 				? msg
 				: Array.isArray(msg)
 					? Buffer.concat(msg)
 					: Buffer.from(msg);
-			const res = BSON.deserialize(buffer);
-			type = res.t;
-			data = res.d;
+			payload = ClientMessage.decode(buffer).payload;
 		} catch {
-			this.ws.close(1007, "Invalid JSON");
-			return;
-		}
-		if (typeof data !== "object" || data === null || Array.isArray(data)) {
-			this.ws.close(1007, "Invalid JSON");
+			this.ws.close(1007, "Invalid protobuf");
 			return;
 		}
 		try {
-			this.msg({ type, data } as ClientMsg);
+			this.msg(payload);
 		} catch (e) {
 			console.error(e);
 			this.ws.close(1011, "Server error");
@@ -181,28 +171,35 @@ class ServerPlayer implements ServerPlayerData {
 		this.room.players.set(this.id, this);
 		console.log(`Connected ${this.id}`);
 
-		this.broadcast(MsgType.JOIN, { id: this.id, name: this.name, hue: this.hue });
-		this.send(MsgType.INIT, {
-			id: this.id,
-			world: {
-				w: this.room.world.width,
-				h: this.room.world.height,
-				d: this.room.world.data,
+		this.broadcast({
+			payload: { $case: "join", join: { id: this.id, name: this.name, hue: this.hue } },
+		});
+		this.send({
+			payload: {
+				$case: "init",
+				init: {
+					id: this.id,
+					world: {
+						w: this.room.world.width,
+						h: this.room.world.height,
+						d: this.room.world.data,
+					},
+					updates: Array.from(
+						this.room.players.entries().map(([id, playerData]) => ({
+							id,
+							name: playerData.name,
+							hue: playerData.hue,
+							x: playerData.x,
+							y: playerData.y,
+							xv: playerData.xv,
+							yv: playerData.yv,
+							ud: playerData.ud,
+							lr: playerData.lr,
+							psa: playerData.psa,
+						})),
+					),
+				},
 			},
-			updates: Array.from(
-				this.room.players.entries().map(([id, playerData]) => ({
-					id,
-					name: playerData.name,
-					hue: playerData.hue,
-					x: playerData.x,
-					y: playerData.y,
-					xv: playerData.xv,
-					yv: playerData.yv,
-					ud: playerData.ud,
-					lr: playerData.lr,
-					psa: playerData.psa,
-				})),
-			),
 		});
 	}
 
@@ -210,17 +207,19 @@ class ServerPlayer implements ServerPlayerData {
 		this.room.players.delete(this.id);
 		console.log(`Disconnected ${this.id}`);
 
-		this.broadcast(MsgType.LEAVE, { id: this.id });
+		this.broadcast({ payload: { $case: "leave", leave: { id: this.id } } });
 	}
 
-	msg({ type, data }: ClientMsg) {
-		if (type === MsgType.UPDATE) {
+	msg(payload: ClientMessage["payload"]) {
+		if (payload?.$case === "update") {
+			const data = payload.update;
 			if ((["x", "y", "xv", "yv", "lr", "ud"] as const).find((k) => this[k] !== data[k])) {
 				this.update ??= {};
 				let different = false;
-				const prop = (k: keyof ServerPlayerData, f?: (v: number) => number) => {
-					if (!(k in data)) return;
-					let v = Number(data[k]);
+				const prop = (k: keyof PlayerData, f?: (v: number) => number) => {
+					const raw = data[k];
+					if (raw === undefined) return;
+					let v = Number(raw);
 					if (!isFinite(v)) return;
 					v = f ? f(v) : v;
 					if (v !== this[k]) different = true;
@@ -238,37 +237,26 @@ class ServerPlayer implements ServerPlayerData {
 					delete this.update;
 				}
 			}
-			if ("typing" in data) {
+			if (data.typing !== undefined) {
 				this.update ??= {};
 				this.update.typing = Boolean(data.typing);
 			}
-			if ("blocks" in data) {
-				const b = data.blocks;
-				const normalize = (v: number, f?: (v: number) => number) => {
-					v = Number(v);
-					if (!isFinite(v)) return undefined;
-					return f ? f(v) : v;
-				};
-				for (let i = 0; i < b.length /* empty */;) {
-					const x = normalize(b[i++], (v) => wrap(v, this.room.world.width));
-					const y = normalize(b[i++], (v) => wrap(v, this.room.world.height));
-					const block = normalize(b[i++], (v) => clamp(v, BLOCK_MIN, BLOCK_MAX));
-					if (x === undefined || y === undefined || block === undefined) continue;
-					this.room.pendingPlacements.push(this.id);
-					this.room.pendingPlacements.push(x);
-					this.room.pendingPlacements.push(y);
-					this.room.pendingPlacements.push(block);
-				}
+			for (const placement of data.blocks) {
+				const x = wrap(placement.x, this.room.world.width);
+				const y = wrap(placement.y, this.room.world.height);
+				const block = clamp(placement.block, BLOCK_MIN, BLOCK_MAX);
+				if (![x, y, block].every(isFinite)) continue;
+				this.room.pendingPlacements.push({ id: this.id, x, y, block });
 			}
-		} else if (type === MsgType.CHAT) {
-			const msg = String(data.msg).slice(0, MAX_CHAT_LENGTH);
+		} else if (payload?.$case === "chat") {
+			const msg = payload.chat.msg.slice(0, MAX_CHAT_LENGTH);
 			if (!msg) return;
-			this.broadcast(MsgType.CHAT, { id: this.id, msg }, true);
-		} else if (type === MsgType.RENAME) {
-			const name = String(data.name).slice(0, MAX_NAME_LENGTH);
+			this.broadcast({ payload: { $case: "chat", chat: { id: this.id, msg } } }, true);
+		} else if (payload?.$case === "rename") {
+			const name = payload.rename.name.slice(0, MAX_NAME_LENGTH);
 			if (!name) return;
 			this.name = name;
-			this.broadcast(MsgType.RENAME, { id: this.id, name }, true);
+			this.broadcast({ payload: { $case: "rename", rename: { id: this.id, name } } }, true);
 		}
 	}
 }

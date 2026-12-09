@@ -1,24 +1,19 @@
-import { BSON } from "bson";
 import { addChatMessage, addSystemMessage } from "../chat.ts";
 import { placeBlock } from "../index.ts";
 import { Player } from "../player.ts";
+import { PlayerUpdate, type PlayerData } from "../proto/messages.ts";
 import { World } from "../world.ts";
+import { ClientMessage, ServerMessage, type ClientUpdate, type Placement } from "../proto/messages.ts";
 import {
-	type ClientMsgMap,
-	MsgType,
 	PLAYER_DEFAULT_COLOR,
 	SERVER_STEP_MS,
-	type ServerMsg,
-	type ServerPlayerData,
-	type ServerPlayerUpdate,
 	WORLD_STEP_MS,
 } from "./shared.ts";
 
 const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
 
-const lastUpdate: Partial<ServerPlayerData> = {};
-// x, y, block
-const pendingPlacements: number[] = [];
+const lastUpdate: Partial<PlayerData> = {};
+const pendingPlacements: Placement[] = [];
 // Used when offline
 let worldStepAccumulator = 0;
 
@@ -26,9 +21,9 @@ let rxSum = 0;
 let txSum = 0;
 let networkAccumulator = 0;
 
-function send<T extends keyof ClientMsgMap>(type: T, data: ClientMsgMap[T]) {
+function send(payload: ClientMessage["payload"]) {
 	if (!multi.connected()) return false;
-	const buf = BSON.serialize({ t: type, d: data }, { ignoreUndefined: true });
+	const buf = ClientMessage.encode({ payload }).finish();
 	txSum += buf.byteLength;
 	multi.ws!.send(buf);
 	return true;
@@ -53,7 +48,7 @@ function onclose(event: { error: Event } | CloseEvent) {
 	window.setTimeout(multi.connect, 5000);
 }
 
-function applyUpdate(updates: ServerPlayerUpdate[]) {
+function applyUpdate(updates: PlayerUpdate[]) {
 	for (const update of updates) {
 		const player = multi.players.getOrInsertComputed(update.id, () =>
 			update.id === multi.id ? multi.me : new Player(),
@@ -62,77 +57,96 @@ function applyUpdate(updates: ServerPlayerUpdate[]) {
 	}
 }
 
-function onmessage({ type, data }: ServerMsg) {
-	if (type === MsgType.INIT) {
-		multi.id = data.id;
-		multi.players.clear();
-		multi.world = new World(data.world.w, data.world.h, data.world.d);
-		applyUpdate(data.updates);
-		if (multi.players.size <= 1) addSystemMessage(`You are the only one online`);
-		else addSystemMessage(`There are ${multi.players.size} people online`);
-	} else if (type === MsgType.UPDATE) {
-		if (data.updates) applyUpdate(data.updates);
-		if (data.blocks) {
-			const b = data.blocks;
-			for (let i = 0; i < b.length /* empty */;) {
-				const player = multi.players.get(b[i++]);
-				const x = b[i++];
-				const y = b[i++];
-				const block = b[i++];
-				placeBlock(player, x, y, block);
+function onmessage({ payload }: ServerMessage) {
+	switch (payload?.$case) {
+		case "init": {
+			const data = payload.init;
+			if (!data.world) return;
+			multi.id = data.id;
+			multi.players.clear();
+			multi.world = new World(data.world.w, data.world.h, data.world.d);
+			applyUpdate(data.updates);
+			if (multi.players.size <= 1) addSystemMessage(`You are the only one online`);
+			else addSystemMessage(`There are ${multi.players.size} people online`);
+			break;
+		}
+		case "update": {
+			const data = payload.update;
+			if (data.updates.length) applyUpdate(data.updates);
+			for (const placement of data.blocks) {
+				placeBlock(
+					multi.players.get(placement.id),
+					placement.x,
+					placement.y,
+					placement.block,
+				);
 			}
+			if (data.step) {
+				worldStepAccumulator = 0;
+				multi.world.step();
+			}
+			break;
 		}
-		if (data.step) {
-			worldStepAccumulator = 0;
-			multi.world.step();
+		case "join": {
+			const data = payload.join;
+			const player = multi.players.getOrInsertComputed(data.id, () =>
+				data.id === multi.id ? multi.me : new Player(),
+			);
+			player.name = data.name;
+			player.hue = data.hue;
+			addSystemMessage("Welcome, ", { color: player.chatColor, text: player.name }, "!");
+			break;
 		}
-	} else if (type === MsgType.JOIN) {
-		const player = multi.players.getOrInsertComputed(data.id, () =>
-			data.id === multi.id ? multi.me : new Player(),
-		);
-		player.name = data.name;
-		player.hue = data.hue;
-		addSystemMessage("Welcome, ", { color: player.chatColor, text: player.name }, "!");
-	} else if (type === MsgType.LEAVE) {
-		const player = multi.players.get(data.id);
-		if (!player) return;
-		addSystemMessage("Bye bye, ", { color: player.chatColor, text: player.name }, "...");
-		multi.players.delete(data.id);
-	} else if (type === MsgType.CHAT) {
-		const player = multi.players.get(data.id) ?? {
-			chatColor: PLAYER_DEFAULT_COLOR,
-			name: `<${data.id}>`,
-			speak: () => {},
-		};
-		player.speak(data.msg);
-		addChatMessage(player.name, player.chatColor, data.msg);
-	} else if (type === MsgType.RENAME) {
-		const player = multi.players.get(data.id);
-		if (!player) return;
-		if (player === multi.me) {
-			addSystemMessage("You have been renamed to ", {
-				color: player.chatColor,
-				text: data.name,
-			});
-		} else {
-			addSystemMessage("Renamed ", { color: player.chatColor, text: player.name }, " to ", {
-				color: player.chatColor,
-				text: data.name,
-			});
+		case "leave": {
+			const data = payload.leave;
+			const player = multi.players.get(data.id);
+			if (!player) return;
+			addSystemMessage("Bye bye, ", { color: player.chatColor, text: player.name }, "...");
+			multi.players.delete(data.id);
+			break;
 		}
-		player.name = data.name;
+		case "chat": {
+			const data = payload.chat;
+			const player = multi.players.get(data.id) ?? {
+				chatColor: PLAYER_DEFAULT_COLOR,
+				name: `<${data.id}>`,
+				speak: () => {},
+			};
+			player.speak(data.msg);
+			addChatMessage(player.name, player.chatColor, data.msg);
+			break;
+		}
+		case "rename": {
+			const data = payload.rename;
+			const player = multi.players.get(data.id);
+			if (!player) return;
+			if (player === multi.me) {
+				addSystemMessage("You have been renamed to ", {
+					color: player.chatColor,
+					text: data.name,
+				});
+			} else {
+				addSystemMessage(
+					"Renamed ",
+					{ color: player.chatColor, text: player.name },
+					" to ",
+					{
+						color: player.chatColor,
+						text: data.name,
+					},
+				);
+			}
+			player.name = data.name;
+			break;
+		}
 	}
 }
 
-function onrawmessage(event: MessageEvent<Uint8Array>) {
+function onrawmessage(event: MessageEvent<ArrayBuffer>) {
 	try {
-		rxSum += event.data.byteLength;
-		const res = BSON.deserialize(event.data, {
-			promoteBuffers: true,
-		});
-		const type = res.t;
-		const data = res.d;
-		onmessage({ type, data } as ServerMsg);
+		const buf = new Uint8Array(event.data);
+		rxSum += buf.byteLength;
+		onmessage(ServerMessage.decode(buf));
 	} catch (e) {
 		console.error(e);
 		addSystemMessage("Failed to parse sever message, see dev console");
@@ -160,7 +174,7 @@ const multi = {
 		multi.ws.onclose = onclose;
 	},
 	place: (x: number, y: number, block: number) => {
-		if (multi.connected()) pendingPlacements.push(x, y, block);
+		if (multi.connected()) pendingPlacements.push({ x, y, block });
 		else placeBlock(multi.me, x, y, block);
 	},
 	update: (dt: number) => {
@@ -183,7 +197,7 @@ const multi = {
 		stepAccumulator += dt;
 		if (stepAccumulator < SERVER_STEP_MS) return;
 		stepAccumulator %= SERVER_STEP_MS;
-		const update: ClientMsgMap[MsgType.UPDATE] = {};
+		const update: ClientUpdate = { blocks: [] };
 		let different = false;
 		if ((["lr", "ud"] as const).find((k) => multi.me[k] !== lastUpdate[k])) {
 			for (const k of ["x", "y", "xv", "yv", "lr", "ud", "psa"] as const)
@@ -200,15 +214,15 @@ const multi = {
 		}
 		if (different) {
 			Object.assign(lastUpdate, update);
-			send(MsgType.UPDATE, update);
+			send({ $case: "update", update });
 		}
 		pendingPlacements.length = 0;
 	},
 	chat: (msg: string) => {
-		send(MsgType.CHAT, { msg });
+		send({ $case: "chat", chat: { msg } });
 	},
 	rename: (name: string) => {
-		send(MsgType.RENAME, { name });
+		send({ $case: "rename", rename: { name } });
 	},
 };
 

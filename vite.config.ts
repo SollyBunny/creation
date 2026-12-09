@@ -4,25 +4,128 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { defineConfig, type Plugin } from "vite";
-
-import createServer from "./server.ts";
+import type { WebSocketServer } from "ws";
 
 const pathAbs = (...args: string[]) => path.resolve(import.meta.dirname, ...args);
+
+function protoPlugin(): Plugin {
+	const protocPlugin = pathAbs("node_modules", ".bin", "protoc-gen-ts_proto");
+
+	async function generate(): Promise<void> {
+		await fs.mkdir(pathAbs("public", "src", "proto"), { recursive: true });
+		return await new Promise((resolve, reject) => {
+			const child = spawn(
+				"protoc",
+				[
+					`--plugin=protoc-gen-ts_proto=${protocPlugin}`,
+					`--ts_proto_out=${pathAbs("public", "src", "proto")}`,
+					"--ts_proto_opt=oneof=unions",
+					"-I",
+					pathAbs("creation", "v1"),
+					pathAbs("creation", "v1", "messages.proto"),
+				],
+				{
+					cwd: pathAbs("."),
+					stdio: "inherit",
+				},
+			);
+
+			child.once("error", reject);
+
+			child.once("close", (code) => {
+				if (code !== 0) {
+					reject(new Error(`protoc exited with code ${code}`));
+				} else {
+					resolve();
+				}
+			});
+		});
+	}
+
+	return {
+		name: "vite-proto",
+
+		async buildStart() {
+			await generate();
+		},
+
+		configureServer(server) {
+			void (async () => {
+				const { default: chokidar } = await import("chokidar");
+
+				const watcher = chokidar.watch(pathAbs("creation"), {
+					ignoreInitial: true,
+					persistent: false,
+				});
+
+				watcher.on("ready", () => {
+					console.log("Proto watch ready");
+				});
+
+				watcher.on("error", (error) => {
+					console.error("Proto watch error:", error);
+				});
+
+				let working: Promise<void> | undefined;
+
+				watcher.on("raw", console.log);
+
+				watcher.on("all", async (event, file) => {
+					await working;
+					if (!["change", "add", "unlink"].includes(event)) return;
+					if (!file.endsWith(".proto")) return;
+
+					let done!: () => void;
+					working = new Promise<void>((resolve) => (done = resolve));
+					try {
+						await generate();
+						await watcher.close();
+						await server.restart();
+					} catch (error) {
+						console.error("Proto regeneration failed:", error);
+					} finally {
+						done();
+					}
+				});
+
+				server.httpServer?.once("close", () => {
+					void watcher.close();
+				});
+			})().catch((error) => {
+				console.error("Failed to initialize proto watcher:", error);
+			});
+		},
+	};
+}
 
 function websocketPlugin(): Plugin {
 	return {
 		name: "vite-websocket-server",
 
 		configureServer(server) {
-			const wss = createServer();
+			let wssPromise: Promise<WebSocketServer> | undefined;
+
 			server.httpServer?.on("upgrade", (request, socket, head) => {
 				const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
 
 				if (pathname !== "/ws") return;
 
-				wss.handleUpgrade(request, socket, head, (ws) => {
-					wss.emit("connection", ws, request);
-				});
+				// Loaded on first connection: buildStart has generated the proto types by then.
+				wssPromise ??= import("./server.ts").then(({ default: createServer }) =>
+					createServer(),
+				);
+				wssPromise.then(
+					(wss) => {
+						wss.handleUpgrade(request, socket, head, (ws) => {
+							wss.emit("connection", ws, request);
+						});
+					},
+					(error) => console.error("Failed to start websocket server:", error),
+				);
+			});
+
+			server.httpServer?.once("close", () => {
+				void wssPromise?.then((wss) => wss.close());
 			});
 		},
 	};
@@ -121,7 +224,6 @@ function wasmPlugin(): Plugin {
 				const watcher = chokidar.watch(src, {
 					ignoreInitial: true,
 					persistent: false,
-					ignored: (file) => file.split(path.sep).includes("target"),
 				});
 
 				watcher.on("ready", () => {
@@ -136,11 +238,10 @@ function wasmPlugin(): Plugin {
 
 				watcher.on("all", async (event, file) => {
 					await working;
+					if (!["change", "add", "unlink"].includes(event)) return;
+					if (file.split(path.sep).includes("target")) return;
 					let done!: () => void;
 					working = new Promise<void>((resolve) => (done = resolve));
-					if (!["change", "add", "unlink"].includes(event)) {
-						return;
-					}
 
 					if (![".rs", ".toml"].includes(path.extname(file))) {
 						return;
@@ -172,13 +273,13 @@ function wasmPlugin(): Plugin {
 export default defineConfig({
 	root: "public",
 
-	plugins: [websocketPlugin(), wasmPlugin()],
+	plugins: [protoPlugin(), websocketPlugin(), wasmPlugin()],
 
 	server: {
 		allowedHosts: true,
 
 		watch: {
-			ignored: ["**/src/wasm/**"],
+			ignored: ["**/wasm/**", "**/proto/**"],
 		},
 	},
 

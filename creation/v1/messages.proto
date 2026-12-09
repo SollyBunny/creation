@@ -1,0 +1,124 @@
+syntax = "proto3";
+
+package creation.v1;
+
+// Player state that is mirrored on both sides of the connection.
+message PlayerData {
+	float x = 1;
+	float y = 2;
+	float xv = 3;
+	float yv = 4;
+	sint32 lr = 5;
+	sint32 ud = 6;
+	float psa = 7;
+	bool typing = 8;
+}
+
+// A player's state, with only the fields that actually changed being set.
+message PlayerUpdate {
+	uint32 id = 1;
+	optional string name = 2;
+	optional float hue = 3;
+	optional float x = 4;
+	optional float y = 5;
+	optional float xv = 6;
+	optional float yv = 7;
+	optional sint32 lr = 8;
+	optional sint32 ud = 9;
+	optional float psa = 10;
+	optional bool typing = 11;
+}
+
+message Placement {
+	sint32 x = 1;
+	sint32 y = 2;
+	uint32 block = 3;
+}
+
+message ServerPlacement {
+	uint32 id = 1;
+	float x = 2;
+	float y = 3;
+	uint32 block = 4;
+}
+
+message WorldData {
+	uint32 w = 1;
+	uint32 h = 2;
+	bytes d = 3;
+}
+
+// --- Client -> server -------------------------------------------------------
+
+message ClientUpdate {
+	optional float x = 1;
+	optional float y = 2;
+	optional float xv = 3;
+	optional float yv = 4;
+	optional sint32 lr = 5;
+	optional sint32 ud = 6;
+	optional float psa = 7;
+	optional bool typing = 8;
+	repeated Placement blocks = 9;
+}
+
+message ClientChat {
+	string msg = 1;
+}
+
+message ClientRename {
+	string name = 1;
+}
+
+message ClientMessage {
+	oneof payload {
+		ClientUpdate update = 1;
+		ClientChat chat = 2;
+		ClientRename rename = 3;
+	}
+}
+
+// Server -> client
+
+message ServerInit {
+	uint32 id = 1;
+	WorldData world = 2;
+	repeated PlayerUpdate updates = 3;
+}
+
+message ServerUpdate {
+	repeated PlayerUpdate updates = 1;
+	repeated ServerPlacement blocks = 2;
+	bool step = 3;
+}
+
+message ServerJoin {
+	uint32 id = 1;
+	string name = 2;
+	float hue = 3;
+}
+
+message ServerLeave {
+	uint32 id = 1;
+}
+
+message ServerChat {
+	uint32 id = 1;
+	string msg = 2;
+}
+
+message ServerRename {
+	uint32 id = 1;
+	string name = 2;
+}
+
+message ServerMessage {
+	oneof payload {
+		ServerInit init = 1;
+		ServerUpdate update = 2;
+		ServerJoin join = 3;
+		ServerLeave leave = 4;
+		ServerChat chat = 5;
+		ServerRename rename = 6;
+	}
+}

@@ -5,7 +5,13 @@ import tseslint from "typescript-eslint";
 
 export default defineConfig([
 	{
-		ignores: ["dist", "node_modules", "coverage", "public/src/wasm"],
+		ignores: [
+			"dist",
+			"node_modules",
+			"coverage",
+			"public/src/wasm",
+			"public/src/multi/messages.ts",
+		],
 	},
 
 	{
