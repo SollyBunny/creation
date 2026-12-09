@@ -111,7 +111,8 @@ class ServerPlayer implements ServerPlayerData {
 	yv = 0;
 	lr = 0;
 	ud = 0;
-	psa = 0;
+    psa = 0;
+    typing = false;
 	update: Partial<ServerPlayerUpdate> | undefined = undefined;
 
 	send<T extends keyof ServerMsgMap>(type: T, data: ServerMsgMap[T]) {
@@ -217,12 +218,12 @@ class ServerPlayer implements ServerPlayerData {
 				this.update ??= {};
 				let different = false;
 				const prop = (k: keyof ServerPlayerData, f?: (v: number) => number) => {
-					if (data[k] === undefined) return;
+					if (!(k in data)) return;
 					let v = Number(data[k]);
 					if (!isFinite(v)) return;
 					v = f ? f(v) : v;
 					if (v !== this[k]) different = true;
-					this.update![k] = v;
+					(this.update![k] as number) = v;
 				};
 				prop("x", (v) => wrap(v, this.room.world.width));
 				prop("y", (v) => wrap(v, this.room.world.height));
@@ -235,8 +236,12 @@ class ServerPlayer implements ServerPlayerData {
 				} else {
 					delete this.update;
 				}
+            }
+            if ("typing" in data) {
+                this.update ??= {};
+                this.update.typing = Boolean(data.typing);
 			}
-			if (data.blocks) {
+			if ("blocks" in data) {
 				const b = data.blocks;
 				const normalize = (v: number, f?: (v: number) => number) => {
 					v = Number(v);
@@ -253,7 +258,7 @@ class ServerPlayer implements ServerPlayerData {
 					this.room.pendingPlacements.push(y);
 					this.room.pendingPlacements.push(block);
 				}
-			}
+            }
 		} else if (type === MsgType.CHAT) {
 			const msg = String(data.msg).slice(0, MAX_CHAT_LENGTH);
 			if (!msg) return;

@@ -172,20 +172,20 @@ function drawBody(ctx: CanvasRenderingContext2D, x: number, y: number, w: number
 }
 
 export function drawSpeech(
-	ctx: CanvasRenderingContext2D,
+    ctx: CanvasRenderingContext2D,
+	text: string,
 	player: Player,
 	toScreen: ToScreen,
 	blockSize: number,
 ) {
-	// TODO: handle scaling properly
-	if (player.speechDuration <= 0 || !player.speech) return;
 	const pos = toScreen(player.x, player.y - player.height + SPEECH.anchorY / 10);
 
 	ctx.save();
 	ctx.translate(pos.x, pos.y);
+	// TODO: handle scaling properly
 	ctx.scale(blockSize / 10, blockSize / 10);
 
-	const layout = layoutSpeech(ctx, player.speech, player.flipped);
+	const layout = layoutSpeech(ctx, text, player.flipped);
 
 	ctx.save();
 	ctx.translate(layout.graphicX, 0);

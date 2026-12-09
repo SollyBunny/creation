@@ -133,7 +133,7 @@ function onrawmessage(event: MessageEvent<Uint8Array>) {
 }
 
 const multi = {
-	ws: undefined as WebSocket | undefined,
+    ws: undefined as WebSocket | undefined,
 	id: 0,
 	me: new Player(),
 	world: new World(1024, 1024),
@@ -161,7 +161,7 @@ const multi = {
 				worldStepAccumulator %= WORLD_STEP_MS;
 			}
 			return;
-		}
+        }
 		const update: ClientMsgMap[MsgType.UPDATE] = {};
 		let different = false;
 		if (
@@ -170,12 +170,19 @@ const multi = {
 			for (const k of ["x", "y", "xv", "yv", "lr", "ud", "psa"] as const)
 				update[k] = multi.me[k];
 			different = true;
+        }
+        if (multi.me.typing !== lastUpdate.typing) {
+            update.typing = multi.me.typing;
+            different = true;
 		}
 		if (pendingPlacements.length > 0) {
 			update.blocks = pendingPlacements;
 			different = true;
 		}
-		if (different) send(MsgType.UPDATE, update);
+        if (different) {
+            Object.assign(lastUpdate, update);
+            send(MsgType.UPDATE, update);
+        }
 		pendingPlacements.length = 0;
 	},
 	chat: (msg: string) => {
