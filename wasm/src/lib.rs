@@ -36,14 +36,13 @@ const FLAG_TENDENCY: u8 = 0x10;
 const FLAG_MOVED: u8 = 0x20;
 const FLAG_SECURE: u8 = 0x40;
 
-/// Classify a material the way the original tile classes do.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Matter {
     AIR,
-    ANCHOR, // plasma: always secure, never moves
-    STATIC, // dirt, steel, grass, rock: fall when unsupported
-    LIQUID, // water, lava: flow down / diagonally / sideways
-    RISING, // electricity: travels upward
+    ANCHOR,
+    STATIC,
+    LIQUID,
+    RISING,
 }
 
 fn matter_of(block: u8) -> Matter {
@@ -114,18 +113,30 @@ pub struct World {
     width: usize,
     height: usize,
     data: Vec<u8>,
+
+    // Security flood deduplication.
     queued: Vec<u8>,
+
     modified: i32,
 
-    // Scratch state for one simulation step. Persistent tile state lives
-    // entirely in `data`; these arrays are rebuilt each step.
+    // Scratch data for the current step.
     work: Vec<usize>,
     active: Vec<usize>,
     vacated: Vec<usize>,
 
-    // Vacancies created by user edits between steps (removeTile/setTile
-    // bookkeeping in the original map).
+    // Vacancies created by edits between steps.
     pending_vacated: Vec<usize>,
+
+    // Sparse scheduler.
+    //
+    // candidate_mark prevents duplicate entries in next_active.
+    // next_active is the candidate list for the following step.
+    candidate_mark: Vec<u8>,
+    next_active: Vec<usize>,
+
+    // Cells stamped with FLAG_MOVED during the current step.
+    // Only these cells need their flag cleared next step.
+    moved_cells: Vec<usize>,
 }
 
 #[wasm_bindgen]
@@ -156,17 +167,37 @@ impl World {
             Some(data) => data.to_vec(),
             None => vec![0; len],
         };
+
         let mut world = World {
             width,
             height,
             data,
             queued: vec![0; len],
             modified: 0,
+
             work: Vec::new(),
             active: Vec::new(),
             vacated: Vec::new(),
             pending_vacated: Vec::new(),
+
+            candidate_mark: vec![0; len],
+            next_active: Vec::new(),
+            moved_cells: Vec::new(),
         };
+
+        // Seed the sparse scheduler from the initial world.
+        // This is a one-time scan, not a per-step scan.
+        for i in 0..world.data.len() {
+            let b = world.data[i];
+
+            if block_of(b) != Block::AIR as u8 && b & FLAG_SECURE == 0 {
+                world.schedule_candidate(i);
+            }
+
+            if b & FLAG_MOVED != 0 {
+                world.moved_cells.push(i);
+            }
+        }
 
         if make_platform {
             for x in -4..4 {
@@ -184,22 +215,19 @@ impl World {
 
     #[wasm_bindgen(getter)]
     pub fn modified(&self) -> i32 {
-        return self.modified;
+        self.modified
     }
 
-    /// Width of the world.
     #[wasm_bindgen(getter)]
     pub fn width(&self) -> u32 {
         self.width as u32
     }
 
-    /// Height of the world.
     #[wasm_bindgen(getter)]
     pub fn height(&self) -> u32 {
         self.height as u32
     }
 
-    /// Place a block at the given coordinates.
     pub fn place(&mut self, x: i32, y: i32, block: Block) {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
@@ -210,84 +238,122 @@ impl World {
         let i = self.index(x, y);
         let old = self.data[i];
 
-        self.data[i] = tile_byte(block, x, y);
+        self.write_index(i, tile_byte(block, x, y));
 
-        // The original's setTile(null) records the cell as vacated, and
-        // addTile() starts a cascade when an insecure tile is placed. Queue
-        // the cell so the next step can unsecure neighbours and let liquids
-        // flow into it — otherwise secure water stays contained by a hole.
         if block_of(old) != Block::AIR as u8 {
             self.pending_vacated.push(i);
         }
     }
 
-    /** Material id only — the renderer and player do not see simulation flags. */
     pub fn get(&self, x: i32, y: i32) -> u8 {
         block_of(self.byte(x, y))
     }
 
-    /** Physics lookup with both coordinates wrapping around the looping world.
-     * Terrain at the bottom edge becomes the roof above the top edge. */
     #[wasm_bindgen(js_name = getWrapped)]
     pub fn get_wrapped(&self, x: i32, y: i32) -> u8 {
         block_of(self.byte_wrapped(x, y))
     }
 
-    /// One simulation tick: reactions, support, movement, vacated cascade.
+    /// One simulation tick:
+    /// reactions -> security flood -> movement -> vacancy cascade.
     pub fn step(&mut self) {
         self.modified = self.modified.wrapping_add(1);
 
-        // The original stamped each tile with a `stepNum` and skipped tiles
-        // whose stamp already matched. A single "moved" bit cleared at the
-        // start of every step does the same job. Secure survives between
-        // steps (the original recomputes it in place), tendency persists too.
-        for i in 0..self.data.len() {
-            let b = self.data[i];
-
-            if block_of(b) != Block::AIR as u8 {
-                self.data[i] = b & !FLAG_MOVED;
-            }
+        // Clear MOVED only on cells stamped during the previous step.
+        for &i in &self.moved_cells {
+            self.data[i] &= !FLAG_MOVED;
         }
 
-        self.vacated.clear();
+        self.moved_cells.clear();
 
-        // Pick up cells emptied (or refilled) by edits since the last step.
+        self.vacated.clear();
         self.vacated.extend_from_slice(&self.pending_vacated);
         self.pending_vacated.clear();
 
-        // §return§ scans x-major, top to bottom inside each column. That
-        // order matters: diagonal/vertical interactions are order-dependent.
-        self.active.clear();
+        // The previous step's candidates become this step's active list.
+        std::mem::swap(&mut self.active, &mut self.next_active);
+        self.next_active.clear();
 
-        for x in 0..self.width {
-            for y in 0..self.height {
-                let i = self.index_usize(x, y);
+        // Release their marks so mutations during this step can schedule
+        // them again for the following step.
+        for &i in &self.active {
+            self.candidate_mark[i] = 0;
+        }
 
-                // §return§ gathers only insecure tiles; secure ones are
-                // excluded from reactions, security and movement.
-                if block_of(self.data[i]) != Block::AIR as u8 && self.data[i] & FLAG_SECURE == 0 {
-                    self.active.push(i);
-                }
+        // Discard stale candidates that are now empty or secure.
+        let mut k = 0;
+
+        while k < self.active.len() {
+            let i = self.active[k];
+            let b = self.data[i];
+
+            if block_of(b) == Block::AIR as u8 || b & FLAG_SECURE != 0 {
+                self.active.swap_remove(k);
+            } else {
+                k += 1;
             }
         }
 
-        // §]3§: reactions, §!1§ security flood, §-$§ movement, vacancy cascade.
+        // Match the original x-major, top-to-bottom order.
+        self.active.sort_unstable_by_key(|&i| {
+            let x = i % self.width;
+            let y = i / self.width;
+            x * self.height + y
+        });
+
+        // Reactions.
         let active_len = self.active.len();
+
         for k in 0..active_len {
             self.react(self.active[k]);
         }
 
+        // Security propagation.
         self.security_flood();
 
-        // §-$§ takes a length snapshot; tiles appended during the flood are
-        // included, but the move pass never appends more.
+        // Movement. Keep the same active-list snapshot behavior as the
+        // original implementation.
         let active_len = self.active.len();
 
         for k in 0..active_len {
             self.move_at(self.active[k], 0, false);
         }
 
+        // Process cells emptied during reactions or movement.
         self.process_vacated();
+
+        // Every still-insecure active tile must get another turn,
+        // even if it did not change during this step.
+        for k in 0..self.active.len() {
+            let i = self.active[k];
+            let b = self.data[i];
+
+            if block_of(b) != Block::AIR as u8 && b & FLAG_SECURE == 0 {
+                self.schedule_candidate(i);
+            }
+        }
+
+        // Remove candidates that are now empty or secure.
+        k = 0;
+
+        while k < self.next_active.len() {
+            let i = self.next_active[k];
+            let b = self.data[i];
+
+            if block_of(b) == Block::AIR as u8 || b & FLAG_SECURE != 0 {
+                self.next_active.swap_remove(k);
+                self.candidate_mark[i] = 0;
+            } else {
+                k += 1;
+            }
+        }
+
+        // Restore the original traversal order for the next step.
+        self.next_active.sort_unstable_by_key(|&i| {
+            let x = i % self.width;
+            let y = i / self.width;
+            x * self.height + y
+        });
     }
 }
 
@@ -308,7 +374,6 @@ impl World {
         wrap(y, self.height)
     }
 
-    /** Raw packed tile byte, without wrapping. */
     fn byte(&self, x: i32, y: i32) -> u8 {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return 0;
@@ -317,38 +382,76 @@ impl World {
         self.data[self.index(x, y)]
     }
 
-    /** Raw packed tile byte with both coordinates wrapping. */
     fn byte_wrapped(&self, x: i32, y: i32) -> u8 {
         self.data[self.index_usize(self.wrap_x(x), self.wrap_y(y))]
+    }
+
+    // Add a candidate once to the next step's queue.
+    fn schedule_candidate(&mut self, i: usize) {
+        if self.candidate_mark[i] == 0 {
+            self.candidate_mark[i] = 1;
+            self.next_active.push(i);
+        }
+    }
+
+    // A changed cell can affect its own behavior and its four neighbours.
+    fn schedule_neighborhood(&mut self, i: usize) {
+        let x = (i % self.width) as i32;
+        let y = (i / self.width) as i32;
+
+        self.schedule_candidate(i);
+
+        let left = self.index_usize(self.wrap_x(x - 1), self.wrap_y(y));
+
+        let right = self.index_usize(self.wrap_x(x + 1), self.wrap_y(y));
+
+        let up = self.index_usize(self.wrap_x(x), self.wrap_y(y - 1));
+
+        let down = self.index_usize(self.wrap_x(x), self.wrap_y(y + 1));
+
+        self.schedule_candidate(left);
+        self.schedule_candidate(right);
+        self.schedule_candidate(up);
+        self.schedule_candidate(down);
+    }
+
+    // All simulation writes go through this function so the sparse
+    // scheduler can observe changes.
+    fn write_index(&mut self, i: usize, byte: u8) {
+        if self.data[i] == byte {
+            return;
+        }
+
+        self.data[i] = byte;
+        self.schedule_neighborhood(i);
     }
 
     fn set_byte_wrapped(&mut self, x: i32, y: i32, byte: u8) {
         let i = self.index_usize(self.wrap_x(x), self.wrap_y(y));
 
-        // A cell that becomes empty can be filled by the cascade later in the
-        // step (§]3§.setTile records it in the vacated-points vector).
         if byte == 0 && self.data[i] != 0 {
             self.vacated.push(i);
         }
 
-        self.data[i] = byte;
+        self.write_index(i, byte);
     }
 
     fn clear_cell(&mut self, x: i32, y: i32) {
         self.set_byte_wrapped(x, y, 0);
     }
 
-    /** §]3§.§!1§ / native: a full transitive flood. considerSecurity() runs
-     * on every insecure tile; a tile that becomes secure (and is not liquid)
-     * appends its insecure non-liquid neighbours to the work vector, which
-     * is iterated with a dynamic length in the very same call. */
+    /// Transitive security flood.
+    ///
+    /// `work` contains the initial active cells plus any insecure,
+    /// non-liquid neighbours discovered during propagation.
     fn security_flood(&mut self) {
         self.work.clear();
 
-        self.queued.fill(0);
-
+        // Do not clear the entire queued bitmap. Every marked cell is
+        // stored in work, so we can reset only the touched entries later.
         for k in 0..self.active.len() {
             let i = self.active[k];
+
             self.work.push(i);
             self.queued[i] = 1;
         }
@@ -381,11 +484,16 @@ impl World {
             self.native(x - 1, y);
             self.native(x + 1, y);
         }
+
+        // Reset only cells that were visited or queued.
+        for &idx in &self.work {
+            self.queued[idx] = 0;
+        }
     }
 
-    /** §]3§.native: append an insecure non-liquid neighbour once. */
     fn native(&mut self, x: i32, y: i32) {
         let i = self.index_usize(self.wrap_x(x), self.wrap_y(y));
+
         let b = self.data[i];
 
         if b == 0 || b & FLAG_SECURE != 0 || self.queued[i] != 0 {
@@ -400,7 +508,6 @@ impl World {
         self.queued[i] = 1;
     }
 
-    /** §do§ / §[C§ / §]!§ considerSecurity implementations. */
     fn consider_security(&mut self, i: usize) {
         let b = self.data[i];
 
@@ -416,8 +523,6 @@ impl World {
         let mut secure = false;
 
         if matter == Matter::STATIC {
-            // Supported by any secure static/anchor neighbour. The flood in
-            // securityFlood propagates this transitively in one step.
             for d in 0..4 {
                 let nb = self.byte_wrapped(x + DX[d], y + DY[d]);
 
@@ -433,17 +538,12 @@ impl World {
                 }
             }
         } else if matter == Matter::LIQUID {
-            // §[C§: rests when the cell below is secure and both horizontal
-            // neighbours are occupied.
             let below = self.byte_wrapped(x, y + 1);
 
             secure = below & FLAG_SECURE != 0
                 && block_of(self.byte_wrapped(x - 1, y)) != Block::AIR as u8
                 && block_of(self.byte_wrapped(x + 1, y)) != Block::AIR as u8;
         } else if matter == Matter::RISING {
-            // §]!: a non-air, non-steel/water tile directly above makes the
-            // tile secure, and that branch deletes it. Air or a conductor
-            // above leaves it insecure and alive.
             let above = block_of(self.byte_wrapped(x, y - 1));
 
             if above != 0 && above != Block::STEEL as u8 && above != Block::WATER as u8 {
@@ -454,15 +554,15 @@ impl World {
             secure = false;
         }
 
-        self.data[i] = if secure {
+        let updated = if secure {
             b | FLAG_SECURE
         } else {
             b & !FLAG_SECURE
         };
+
+        self.write_index(i, updated);
     }
 
-    /** Reactions from §9E§/§0@§ (water) and §&5§ (lava). Electricity's
-     * removal happens in considerSecurity (it is deleted when secure). */
     fn react(&mut self, i: usize) {
         let b = self.data[i];
         let block = block_of(b);
@@ -474,10 +574,7 @@ impl World {
         let x = (i % self.width) as i32;
         let y = (i / self.width) as i32;
 
-        // The original calls doReaction for all four neighbours (§[C§.324-355).
         for d in 0..4 {
-            // A conversion may have changed this tile already (water -> grass,
-            // lava -> rock); those new materials have no further reactions.
             let current = block_of(self.data[i]);
 
             if current != Block::WATER as u8 && current != Block::LAVA as u8 {
@@ -495,30 +592,26 @@ impl World {
 
             if current == Block::WATER as u8 {
                 if d == DIR_DOWN && nt == Block::DIRT as u8 {
-                    // Water resting on dirt becomes grass (§0@§, DIR_DOWN).
                     self.set_byte_wrapped(x, y, tile_byte(Block::GRASS, x, y));
                 } else if nt == Block::LAVA as u8 {
-                    // Raw bytecode recovers the label FFDec lost: the lava
-                    // cell turns to rock and the water tile is removed.
                     self.set_byte_wrapped(nx, ny, tile_byte(Block::ROCK, nx, ny));
 
                     self.clear_cell(x, y);
                 }
             } else {
                 if nt == Block::GRASS as u8 {
-                    // Lava burns grass away (§&5§).
                     self.set_byte_wrapped(nx, ny, 0);
                 } else if nt == Block::DIRT as u8 {
                     self.set_byte_wrapped(nx, ny, tile_byte(Block::LAVA, nx, ny));
                 } else if nt == Block::WATER as u8 {
                     self.set_byte_wrapped(nx, ny, 0);
+
                     self.set_byte_wrapped(x, y, tile_byte(Block::ROCK, x, y));
                 }
             }
         }
     }
 
-    /** §-$§: one tile's move(). `depth` is the recursive-displacement depth. */
     fn move_at(&mut self, i: usize, depth: usize, force: bool) -> bool {
         let b = self.data[i];
 
@@ -536,7 +629,6 @@ impl World {
         let mut moved = false;
 
         if matter == Matter::STATIC {
-            // Base tile class §63§: unsupported solids fall straight down.
             moved = self.try_move(x, y, x, y + 1, depth, force);
         } else if matter == Matter::LIQUID {
             let side = if tendency_of(b) == TENDENCY_LEFT {
@@ -545,9 +637,6 @@ impl World {
                 1
             };
 
-            // §[C§: when the cell below is liquid and the path is clear, the
-            // liquid escapes diagonally first; otherwise it falls straight
-            // down, then steps sideways and retries the drop below.
             let below = block_of(self.byte_wrapped(x, y + 1));
 
             if matter_of(below) == Matter::LIQUID
@@ -566,15 +655,13 @@ impl World {
 
                 if self.try_move(x, y, sx, y, depth, force) {
                     moved = true;
+
                     self.try_move(sx, y, sx, y + 1, depth, force);
                 } else {
-                    // §63§.§?8§ flips the alternating tendency when blocked.
-                    self.data[i] = flip_tendency(self.data[i]);
+                    self.write_index(i, flip_tendency(self.data[i]));
                 }
             }
         } else if matter == Matter::RISING {
-            // §]!.move(): four conductor-gated phases, then a final climb.
-            // C is §!F§ — only steel/water count as conductors.
             let d = if tendency_of(b) == TENDENCY_RIGHT {
                 -1
             } else {
@@ -633,7 +720,7 @@ impl World {
             }
 
             if !r {
-                self.data[i] = flip_tendency(self.data[i]);
+                self.write_index(i, flip_tendency(self.data[i]));
             }
 
             moved = r;
@@ -642,9 +729,6 @@ impl World {
         moved
     }
 
-    /** §]3§.moveTile. An occupied destination is displaced by recursively
-     * calling the occupant's move() first; only liquids have a depth cap.
-     * `force` mirrors the original's stepNum stamp on the displaced tile. */
     fn try_move(&mut self, fx: i32, fy: i32, tx: i32, ty: i32, depth: usize, force: bool) -> bool {
         let sx = self.wrap_x(fx);
         let sy = self.wrap_y(fy);
@@ -669,27 +753,24 @@ impl World {
                 return false;
             }
 
-            // Stamp the occupant before recursion, exactly like the original
-            // sets dest.stepNum = current; this stops cycles and double moves.
-            self.data[dst] = occupant | FLAG_MOVED;
+            // Preserve the original recursive displacement stamp.
+            self.moved_cells.push(dst);
+            self.write_index(dst, occupant | FLAG_MOVED);
 
             if !self.move_at(dst, depth + 1, true) {
                 return false;
             }
         }
 
-        self.data[dst] = b | FLAG_MOVED;
+        self.moved_cells.push(dst);
+        self.write_index(dst, b | FLAG_MOVED);
+
         self.clear_cell(fx, fy);
 
         true
     }
 
-    /** §]3§.processVacatedTiles / §<<§ / §-E§. Only secure neighbours are
-     * considered. A static neighbour whose support pointed at the hole is
-     * merely unsecured (it falls on a later step); a liquid neighbour other
-     * than the cell below the hole moves into the hole immediately. */
     fn process_vacated(&mut self) {
-        // [offset to neighbour, direction from that neighbour to the hole]
         let checks: [(i32, i32, usize); 4] = [
             (0, -1, DIR_DOWN),
             (0, 1, DIR_UP),
@@ -717,7 +798,6 @@ impl World {
                 let ni = self.index_usize(nx, ny);
                 let b = self.data[ni];
 
-                // §-E§ skips null and already-insecure neighbours.
                 if b & FLAG_SECURE == 0 {
                     continue;
                 }
@@ -725,10 +805,6 @@ impl World {
                 let matter = matter_of(block_of(b));
 
                 if matter == Matter::STATIC {
-                    // §50§ (support direction) is not stored in the byte;
-                    // approximate it by checking for another secure static
-                    // neighbour. Without one, unsecure this tile so that it
-                    // falls on the next step.
                     let mut other = false;
 
                     for d2 in 0..4 {
@@ -754,11 +830,12 @@ impl World {
                     }
 
                     if !other {
-                        self.data[ni] = b & !FLAG_SECURE;
+                        self.write_index(ni, b & !FLAG_SECURE);
+
                         self.vacated.push(ni);
                     }
                 } else if matter == Matter::LIQUID && dir != DIR_UP {
-                    self.data[ni] = b & !FLAG_SECURE;
+                    self.write_index(ni, b & !FLAG_SECURE);
 
                     let tendency = if (nx as i32) < x {
                         TENDENCY_LEFT
@@ -768,7 +845,7 @@ impl World {
                         tendency_of(b)
                     };
 
-                    self.data[ni] = with_tendency(self.data[ni], tendency);
+                    self.write_index(ni, with_tendency(self.data[ni], tendency));
 
                     if self.try_move(nx as i32, ny as i32, x, y, 0, false) {
                         break;
