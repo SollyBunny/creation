@@ -27,22 +27,24 @@ const ctx = can.getContext("2d", { alpha: true });
 if (!ctx) alert("Failed to create 2d context");
 if (!gl) alert("Failed to create webgl2 context");
 
+// Game coordinates are in blocks. BLOCK_SIZE converts them to screen pixels.
+const camera = { x: 0, y: 0 };
+let playerZoom = 1;
+let screenZoom = 1;
+function getBlockSize() {
+	const BLOCK_SIZE = 10;
+	return BLOCK_SIZE * playerZoom * playerZoom * screenZoom;
+}
+
 function resize() {
-	can.width = window.innerWidth;
-	can.height = window.innerHeight;
-	worldCan.width = can.width;
-	worldCan.height = can.height;
+    const width = window.innerWidth;
+    const height = window.innerHeight
+	can.width = worldCan.width = width;
+	can.height = worldCan.height = height;
+    screenZoom = Math.max(width, height) / 800;
 }
 resize();
 window.addEventListener("resize", resize);
-
-// Game coordinates are in blocks. BLOCK_SIZE converts them to screen pixels.
-const camera = { x: 0, y: 0 };
-let zoom = 1;
-function getBlockSize() {
-	const BLOCK_SIZE = 10;
-	return BLOCK_SIZE * zoom;
-}
 
 /** World-block position to screen pixels. */
 function toScreen(x: number, y: number) {
@@ -191,15 +193,14 @@ window.addEventListener("keydown", (event) => {
 });
 window.addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
 window.addEventListener("blur", () => keys.clear());
-let rawZoom = 1;
 can.addEventListener("wheel", (event) => {
+    if (event.ctrlKey || event.shiftKey) return;
 	if (event.deltaY > 0) {
-		rawZoom -= 0.1;
+		playerZoom -= 0.1;
 	} else if (event.deltaY < 0) {
-		rawZoom += 0.1;
+		playerZoom += 0.1;
 	}
-	rawZoom = clamp(rawZoom, 0.5, 2);
-	zoom = rawZoom * rawZoom;
+	playerZoom = clamp(playerZoom, 0.5, 2);
 });
 
 function allButMeLast<T>(fn: (player: Player) => T): T {
