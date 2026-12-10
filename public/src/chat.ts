@@ -95,6 +95,20 @@ makeCmd("sync", "Sync your state with the server's state", () => {
 	if (multi.ws.readyState !== WebSocket.OPEN) addSystemMessage("Have to be connected to sync");
 	else multi.sync();
 });
+makeCmd("room", "Make a room with the given name, is destroyed when empty", (arg) => {
+    if (!arg) {
+        cmds.get("rooms")?.fn(arg);
+        return;
+	};
+	if (multi.ws.readyState !== WebSocket.OPEN)
+		addSystemMessage("Have to be connected to change room");
+	multi.sync(arg);
+});
+makeCmd("rooms", "List available rooms", () => {
+    if (multi.ws.readyState !== WebSocket.OPEN)
+        addSystemMessage("Have to be connected to list rooms");
+    multi.rooms();
+})
 
 function submit(event: Event) {
 	const msg = input.value.trim();

@@ -6,3 +6,4 @@ export const PLAYER_DEFAULT_COLOR = "#990066";
 export const PLAYER_DEFAULT_NAME = "Lonely Plank";
 export const MAX_NAME_LENGTH = 32;
 export const MAX_CHAT_LENGTH = 128;
+export const WORLD_SIZE = 512;

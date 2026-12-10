@@ -9,6 +9,7 @@ import {
 	PLAYER_MAX_SPEED,
 	PLAYER_STEP_MS,
 	SERVER_STEP_MS,
+	WORLD_SIZE,
 	WORLD_STEP_MS,
 } from "./public/src/multi/shared.ts";
 import {
@@ -23,13 +24,22 @@ import { Block, World } from "./public/src/world.ts";
 const BLOCK_MIN = Math.min(...Object.values(Block).filter((i) => typeof i === "number"));
 const BLOCK_MAX = Math.max(...Object.values(Block).filter((i) => typeof i === "number"));
 
+const rooms: Map<string, Room> = new Map();
+function getRoom(id: string) {
+	id = id.trim().toLowerCase().slice(0, MAX_NAME_LENGTH);
+	if (!id) return;
+	return rooms.getOrInsertComputed(id, () => new Room(id, id === "public"));
+}
+
 class Room {
-	world = new World(1024, 1024);
+	id: string;
+	keepOpen: boolean;
+	world = new World(WORLD_SIZE, WORLD_SIZE);
 	players: Map<number, ServerPlayer> = new Map();
 	worldStepAccumulator = 0;
 	frameLastTime = performance.now();
 	nextHue = Math.floor(Math.random() * 360);
-	frameInterval: ReturnType<typeof setInterval>;
+	frameInterval: ReturnType<typeof setInterval> | undefined;
 
 	frame() {
 		const now = performance.now();
@@ -76,14 +86,35 @@ class Room {
 		if (step) this.world.step();
 	}
 
-	constructor() {
-		this.frameInterval = setInterval(() => {
-			this.frame();
-		}, SERVER_STEP_MS);
+	constructor(id: string, keepOpen: boolean) {
+		this.id = id;
+		this.keepOpen = keepOpen;
+	}
+
+	join(player: ServerPlayer) {
+		if (!this.frameInterval) {
+			this.frameInterval = setInterval(() => {
+				this.frame();
+			}, SERVER_STEP_MS);
+		}
+		this.players.set(player.id, player);
+		console.log(`${this.id}: Connected ${player.name}`);
+	}
+
+	leave(player: ServerPlayer) {
+		this.players.delete(player.id);
+		if (this.players.size === 0) {
+			if (this.frameInterval) clearTimeout(this.frameInterval);
+			this.frameInterval = undefined;
+			if (!this.keepOpen) this.destroy();
+		}
+		console.log(`${this.id}: Disconnected ${player.name}`);
 	}
 
 	destroy() {
-		clearInterval(this.frameInterval);
+		if (this.frameInterval) clearTimeout(this.frameInterval);
+		this.frameInterval = undefined;
+		rooms.delete(this.id);
 	}
 
 	newId() {
@@ -132,14 +163,9 @@ class ServerPlayer implements PlayerData {
 		this.hue = room.nextHue;
 		room.nextHue = (room.nextHue + 10 + Math.random() * 200) % 360;
 
-		this.broadcast({
-			payload: { $case: "join", join: { id: this.id, x, y, name: this.name, hue: this.hue } },
-		});
-		this.room.players.set(this.id, this);
 		this.ws.once("close", () => this.leave());
+		this.join();
 		this.sync();
-
-		console.log(`Connected ${this.name}`);
 	}
 	sync() {
 		this.send({
@@ -147,6 +173,7 @@ class ServerPlayer implements PlayerData {
 				$case: "init",
 				init: {
 					id: this.id,
+					room: this.room.id,
 					world: {
 						width: this.room.world.width,
 						height: this.room.world.height,
@@ -182,10 +209,16 @@ class ServerPlayer implements PlayerData {
 		this.broadcast({ payload: { $case: "rename", rename: { id: this.id, name } } }, true);
 	}
 
+	join() {
+		this.broadcast({
+			payload: { $case: "join", join: { id: this.id, x: this.x, y: this.y, name: this.name, hue: this.hue } },
+		});
+		this.room.join(this);
+	}
+
 	leave() {
-		this.room.players.delete(this.id);
+		this.room.leave(this);
 		this.broadcast({ payload: { $case: "leave", leave: { id: this.id } } });
-		console.log(`Disconnected ${this.name}`);
 	}
 
 	msg(payload: ClientMessage["payload"]) {
@@ -202,7 +235,16 @@ class ServerPlayer implements PlayerData {
 					psa: 0,
 				};
 				Object.assign(this, this.update);
-				if (data.name !== "?" && this.name !== data.name) this.rename(data.name);
+
+				const room = getRoom(data.room);
+				if (room && room !== this.room) {
+					this.leave();
+					this.room = room;
+					this.room.join(this);
+				} else {
+					if (data.name !== PLAYER_DEFAULT_NAME && this.name !== data.name)
+						this.rename(data.name);
+				}
 				this.sync();
 				break;
 			}
@@ -266,13 +308,23 @@ class ServerPlayer implements PlayerData {
 			case "rename": {
 				this.rename(payload.rename.name);
 				break;
-			}
+            }
+            case "rooms": {
+                this.send({
+                    payload: {
+                        $case: "rooms", rooms: {
+                            ids: rooms.values().map(room => room.id).toArray(),
+                            players: rooms.values().map(room => room.players.size).toArray(),
+                        }
+                    }
+                });
+                break;
+            }
 		}
 	}
 }
 
 class Client {
-	room: Room;
 	ws: WebSocket;
 	player: ServerPlayer | undefined;
 	initTimer = setTimeout(() => this.ws.close(1008, "Forgot to send init packet"), 1000);
@@ -307,13 +359,18 @@ class Client {
 				return;
 			}
 			try {
-				const id = this.room.newId();
+				const { room: roomId, x, y, name } = payload.init;
+				const room = getRoom(roomId);
+				if (room === undefined) {
+					this.ws.close(1008, "Invalid room");
+					return;
+				}
+				const id = room.newId();
 				if (id === undefined) {
 					this.ws.close(1013, "Room is full");
 					return;
 				}
-				const { x, y, name } = payload.init;
-				this.player = new ServerPlayer(this.room, this.ws, id, x, y, name);
+				this.player = new ServerPlayer(room, this.ws, id, x, y, name);
 				if (this.initTimer) clearTimeout(this.initTimer);
 			} catch (e) {
 				console.error(e);
@@ -322,8 +379,7 @@ class Client {
 		}
 	}
 
-	constructor(room: Room, ws: WebSocket) {
-		this.room = room;
+	constructor(ws: WebSocket) {
 		this.ws = ws;
 		this.ws.on("message", (msg) => this.rawmsg(msg));
 	}
@@ -334,14 +390,12 @@ export default function server() {
 		noServer: true,
 	});
 
-	const room = new Room();
-
 	wss.on("connection", (ws, _req) => {
-		new Client(room, ws);
+		new Client(ws);
 	});
 
 	wss.on("close", () => {
-		room.destroy();
+		rooms.values().forEach((room) => room.destroy());
 	});
 
 	console.log("Server started");

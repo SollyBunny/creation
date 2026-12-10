@@ -1,5 +1,6 @@
 import { addChatMessage, addSystemMessage } from "../chat.ts";
 import { placeBlock } from "../index.ts";
+import { type LogColorPart } from "../log-color.ts";
 import { Player } from "../player.ts";
 import {
 	ClientMessage,
@@ -14,6 +15,7 @@ import {
 	PLAYER_DEFAULT_COLOR,
 	PLAYER_DEFAULT_NAME,
 	SERVER_STEP_MS,
+	WORLD_SIZE,
 	WORLD_STEP_MS,
 } from "./shared.ts";
 
@@ -29,10 +31,11 @@ class Client {
 	#updateAccumulator!: number;
 
 	id!: number;
+	room: string = "public";
 	me = new Player();
 	players: Map<number, Player> = new Map();
 
-	world: World = new World(1024, 1024);
+	world: World = new World(WORLD_SIZE, WORLD_SIZE);
 	#lastUpdate!: Partial<PlayerData>;
 	#pendingPlacements!: Placement[];
 
@@ -81,8 +84,12 @@ class Client {
 		this.ws.close();
 	}
 
-	sync() {
-		this.#send({ $case: "init", init: { x: this.me.x, y: this.me.y, name: this.me.name } });
+	sync(room?: string) {
+		if (room) this.room = room;
+		this.#send({
+			$case: "init",
+			init: { room: this.room, x: this.me.x, y: this.me.y, name: this.me.name },
+		});
 	}
 
 	#open() {
@@ -141,12 +148,19 @@ class Client {
 			case "init": {
 				const data = payload.init;
 				this.id = data.id;
+				this.room = data.room;
 				this.players.clear();
 				if (!data.world) return;
 				this.world = new World(data.world.width, data.world.height, data.world.data);
 				this.#applyUpdate(data.updates);
-				if (this.players.size <= 1) addSystemMessage("You are the only one online");
-				else addSystemMessage(`There are ${this.players.size} people online`);
+				const parts: LogColorPart[] = [
+					"Joined room ",
+					{ color: "white", text: this.room },
+					". ",
+				];
+				if (this.players.size <= 1) parts.push("You are the only one online");
+				else parts.push(`There are ${this.players.size} people online`);
+				addSystemMessage(...parts);
 				break;
 			}
 			case "update": {
@@ -219,7 +233,17 @@ class Client {
 				}
 				player.name = data.name;
 				break;
-			}
+            }
+            case "rooms": {
+                const data = payload.rooms;
+                const parts: LogColorPart[] = ["Rooms: "];
+                for (let i = 0; i < data.ids.length; ++i) {
+        			if (i !== 0) parts.push(", ");
+        			parts.push({ color: "white", text: `${data.ids[i]} (${data.players[i]})` });
+                }
+        		addSystemMessage(...parts);
+                break;
+            }
 		}
 	}
 
@@ -236,7 +260,10 @@ class Client {
 	place(x: number, y: number, block: number) {
 		if (this.ws.readyState === WebSocket.OPEN) this.#pendingPlacements.push({ x, y, block });
 		else placeBlock(this.me, x, y, block);
-	}
+    }
+    rooms() {
+        this.#send({ $case: "rooms", rooms: {} });
+    }
 
 	update(dt: number) {
 		if (this.ws.readyState !== WebSocket.OPEN) {

@@ -44,9 +44,10 @@ message WorldData {
 // Client -> server
 
 message ClientInit {
-	float x = 1;
-	float y = 2;
-	string name = 3;
+    string room = 1;
+	float x = 2;
+	float y = 3;
+	string name = 4;
 }
 
 message ClientUpdate {
@@ -69,12 +70,15 @@ message ClientRename {
 	string name = 1;
 }
 
+message ClientRooms {}
+
 message ClientMessage {
 	oneof payload {
 		ClientInit init = 1;
 		ClientUpdate update = 2;
 		ClientChat chat = 3;
 		ClientRename rename = 4;
+		ClientRooms rooms = 5;
 	}
 }
 
@@ -82,8 +86,9 @@ message ClientMessage {
 
 message ServerInit {
 	uint32 id = 1;
-	WorldData world = 2;
-	repeated PlayerUpdate updates = 3;
+	string room = 2;
+	WorldData world = 3;
+	repeated PlayerUpdate updates = 4;
 }
 
 message ServerUpdate {
@@ -118,6 +123,11 @@ message ServerRename {
 	string name = 2;
 }
 
+message ServerRooms {
+    repeated string ids = 1;
+    repeated int32 players = 2;
+}
+
 message ServerMessage {
 	oneof payload {
 		ServerInit init = 1;
@@ -127,5 +137,6 @@ message ServerMessage {
 		ServerLeave leave = 5;
 		ServerChat chat = 6;
 		ServerRename rename = 7;
+		ServerRooms rooms = 8;
 	}
 }
