@@ -37,11 +37,11 @@ function getBlockSize() {
 }
 
 function resize() {
-    const width = window.innerWidth;
-    const height = window.innerHeight
+	const width = window.innerWidth;
+	const height = window.innerHeight;
 	can.width = worldCan.width = width;
 	can.height = worldCan.height = height;
-    screenZoom = Math.max(width, height) / 800;
+	screenZoom = Math.max(width, height) / 800;
 }
 resize();
 window.addEventListener("resize", resize);
@@ -194,7 +194,7 @@ window.addEventListener("keydown", (event) => {
 window.addEventListener("keyup", (event) => keys.delete(event.key.toLowerCase()));
 window.addEventListener("blur", () => keys.clear());
 can.addEventListener("wheel", (event) => {
-    if (event.ctrlKey || event.shiftKey) return;
+	if (event.ctrlKey || event.shiftKey) return;
 	if (event.deltaY > 0) {
 		playerZoom -= 0.1;
 	} else if (event.deltaY < 0) {

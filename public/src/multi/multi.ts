@@ -17,6 +17,8 @@ import {
 	SERVER_STEP_MS,
 	WORLD_SIZE,
 	WORLD_STEP_MS,
+	type ClientPayload,
+	type ServerPayload,
 } from "./shared.ts";
 
 class Client {
@@ -114,7 +116,7 @@ class Client {
 		addSystemMessage("Reconnect with /connect");
 	}
 
-	#send(payload: ClientMessage["payload"]) {
+	#send(payload: ClientPayload) {
 		if (this.ws.readyState !== WebSocket.OPEN) return false;
 		const buf = ClientMessage.encode({ payload }).finish();
 		this.#txSum += buf.byteLength;
@@ -126,7 +128,12 @@ class Client {
 		try {
 			const buf = new Uint8Array(event.data);
 			this.#rxSum += buf.byteLength;
-			this.#msg(ServerMessage.decode(buf));
+			const { payload } = ServerMessage.decode(buf);
+			if (!payload) {
+				console.error("Empty message received");
+				return;
+			}
+			this.#msg(payload);
 		} catch (e) {
 			console.error(e);
 			addSystemMessage("Failed to parse sever message, see dev console");
@@ -143,8 +150,8 @@ class Client {
 		}
 	}
 
-	#msg({ payload }: ServerMessage) {
-		switch (payload?.$case) {
+	#msg(payload: ServerPayload) {
+		switch (payload.$case) {
 			case "init": {
 				const data = payload.init;
 				this.id = data.id;
@@ -233,17 +240,17 @@ class Client {
 				}
 				player.name = data.name;
 				break;
-            }
-            case "rooms": {
-                const data = payload.rooms;
-                const parts: LogColorPart[] = ["Rooms: "];
-                for (let i = 0; i < data.ids.length; ++i) {
-        			if (i !== 0) parts.push(", ");
-        			parts.push({ color: "white", text: `${data.ids[i]} (${data.players[i]})` });
-                }
-        		addSystemMessage(...parts);
-                break;
-            }
+			}
+			case "rooms": {
+				const data = payload.rooms;
+				const parts: LogColorPart[] = ["Rooms: "];
+				for (let i = 0; i < data.ids.length; ++i) {
+					if (i !== 0) parts.push(", ");
+					parts.push({ color: "white", text: `${data.ids[i]} (${data.players[i]})` });
+				}
+				addSystemMessage(...parts);
+				break;
+			}
 		}
 	}
 
@@ -260,10 +267,10 @@ class Client {
 	place(x: number, y: number, block: number) {
 		if (this.ws.readyState === WebSocket.OPEN) this.#pendingPlacements.push({ x, y, block });
 		else placeBlock(this.me, x, y, block);
-    }
-    rooms() {
-        this.#send({ $case: "rooms", rooms: {} });
-    }
+	}
+	rooms() {
+		this.#send({ $case: "rooms", rooms: {} });
+	}
 
 	update(dt: number) {
 		if (this.ws.readyState !== WebSocket.OPEN) {

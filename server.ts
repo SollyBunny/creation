@@ -11,6 +11,8 @@ import {
 	SERVER_STEP_MS,
 	WORLD_SIZE,
 	WORLD_STEP_MS,
+	type ClientPayload,
+	type ServerPayload,
 } from "./public/src/multi/shared.ts";
 import {
 	ClientMessage,
@@ -76,7 +78,7 @@ class Room {
 				updateEmpty = false;
 			}
 
-			if (!updateEmpty) player.send({ payload: { $case: "update", update } });
+			if (!updateEmpty) player.send({ $case: "update", update });
 		}
 		for (const player of this.players.values()) {
 			if (!player.update) continue;
@@ -141,12 +143,12 @@ class ServerPlayer implements PlayerData {
 	typing = false;
 	update: Partial<PlayerUpdate> | undefined = undefined;
 
-	send(msg: ServerMessage) {
-		this.ws.send(ServerMessage.encode(msg).finish());
+	send(payload: ServerPayload) {
+		this.ws.send(ServerMessage.encode({ payload }).finish());
 	}
 
-	broadcast(msg: ServerMessage, myself?: boolean) {
-		const buf = ServerMessage.encode(msg).finish();
+	broadcast(payload: ServerPayload, myself?: boolean) {
+		const buf = ServerMessage.encode({ payload }).finish();
 		for (const player of this.room.players.values()) {
 			if (!myself && player === this) continue;
 			player.ws.send(buf);
@@ -169,31 +171,29 @@ class ServerPlayer implements PlayerData {
 	}
 	sync() {
 		this.send({
-			payload: {
-				$case: "init",
-				init: {
-					id: this.id,
-					room: this.room.id,
-					world: {
-						width: this.room.world.width,
-						height: this.room.world.height,
-						data: this.room.world.data,
-					},
-					updates: Array.from(
-						this.room.players.entries().map(([id, playerData]) => ({
-							id,
-							name: playerData.name,
-							hue: playerData.hue,
-							x: playerData.x,
-							y: playerData.y,
-							xv: playerData.xv,
-							yv: playerData.yv,
-							ud: playerData.ud,
-							lr: playerData.lr,
-							psa: playerData.psa,
-						})),
-					),
+			$case: "init",
+			init: {
+				id: this.id,
+				room: this.room.id,
+				world: {
+					width: this.room.world.width,
+					height: this.room.world.height,
+					data: this.room.world.data,
 				},
+				updates: Array.from(
+					this.room.players.entries().map(([id, playerData]) => ({
+						id,
+						name: playerData.name,
+						hue: playerData.hue,
+						x: playerData.x,
+						y: playerData.y,
+						xv: playerData.xv,
+						yv: playerData.yv,
+						ud: playerData.ud,
+						lr: playerData.lr,
+						psa: playerData.psa,
+					})),
+				),
 			},
 		});
 	}
@@ -206,23 +206,24 @@ class ServerPlayer implements PlayerData {
 			name = name.replace(/(\s+)?([#\d]+)?$/, ` #${i++}`);
 		if (this.name === name) return;
 		this.name = name;
-		this.broadcast({ payload: { $case: "rename", rename: { id: this.id, name } } }, true);
+		this.broadcast({ $case: "rename", rename: { id: this.id, name } }, true);
 	}
 
 	join() {
 		this.broadcast({
-			payload: { $case: "join", join: { id: this.id, x: this.x, y: this.y, name: this.name, hue: this.hue } },
+			$case: "join",
+			join: { id: this.id, x: this.x, y: this.y, name: this.name, hue: this.hue },
 		});
 		this.room.join(this);
 	}
 
 	leave() {
 		this.room.leave(this);
-		this.broadcast({ payload: { $case: "leave", leave: { id: this.id } } });
+		this.broadcast({ $case: "leave", leave: { id: this.id } });
 	}
 
-	msg(payload: ClientMessage["payload"]) {
-		switch (payload?.$case) {
+	msg(payload: ClientPayload) {
+		switch (payload.$case) {
 			case "init": {
 				const data = payload.init;
 				this.update = {
@@ -289,10 +290,8 @@ class ServerPlayer implements PlayerData {
 					}
 					this.broadcast(
 						{
-							payload: {
-								$case: "placement",
-								placement: { id: this.id, blocks: data.blocks },
-							},
+							$case: "placement",
+							placement: { id: this.id, blocks: data.blocks },
 						},
 						true,
 					);
@@ -302,24 +301,29 @@ class ServerPlayer implements PlayerData {
 			case "chat": {
 				const msg = payload.chat.msg.slice(0, MAX_CHAT_LENGTH);
 				if (!msg) return;
-				this.broadcast({ payload: { $case: "chat", chat: { id: this.id, msg } } }, true);
+				this.broadcast({ $case: "chat", chat: { id: this.id, msg } }, true);
 				break;
 			}
 			case "rename": {
 				this.rename(payload.rename.name);
 				break;
-            }
-            case "rooms": {
-                this.send({
-                    payload: {
-                        $case: "rooms", rooms: {
-                            ids: rooms.values().map(room => room.id).toArray(),
-                            players: rooms.values().map(room => room.players.size).toArray(),
-                        }
-                    }
-                });
-                break;
-            }
+			}
+			case "rooms": {
+				this.send({
+					$case: "rooms",
+					rooms: {
+						ids: rooms
+							.values()
+							.map((room) => room.id)
+							.toArray(),
+						players: rooms
+							.values()
+							.map((room) => room.players.size)
+							.toArray(),
+					},
+				});
+				break;
+			}
 		}
 	}
 }
@@ -342,6 +346,10 @@ class Client {
 			this.ws.close(1007, "Invalid protobuf");
 			return;
 		}
+		if (!payload) {
+			this.ws.close(1008, "Empty message");
+			return;
+		}
 		try {
 			this.msg(payload);
 		} catch (e) {
@@ -350,11 +358,11 @@ class Client {
 		}
 	}
 
-	msg(payload: ClientMessage["payload"]) {
+	msg(payload: ClientPayload) {
 		if (this.player) {
 			this.player.msg(payload);
 		} else {
-			if (payload?.$case !== "init") {
+			if (payload.$case !== "init") {
 				this.ws.close(1008, "Init packet must be sent first");
 				return;
 			}
