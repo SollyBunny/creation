@@ -228,6 +228,7 @@ impl World {
         self.height as u32
     }
 
+    /// Place a block, bounds checked
     pub fn place(&mut self, x: i32, y: i32, block: Block) {
         if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
@@ -245,10 +246,12 @@ impl World {
         }
     }
 
+    /// Get a block, bounds checked
     pub fn get(&self, x: i32, y: i32) -> u8 {
         block_of(self.byte(x, y))
     }
 
+    /// Get a block, coordinates are wrapped
     #[wasm_bindgen(js_name = getWrapped)]
     pub fn get_wrapped(&self, x: i32, y: i32) -> u8 {
         block_of(self.byte_wrapped(x, y))
