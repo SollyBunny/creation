@@ -117,7 +117,7 @@ pub struct World {
     // Security flood deduplication.
     queued: Vec<u8>,
 
-    modified: i32,
+    modified: u8,
 
     // Scratch data for the current step.
     work: Vec<usize>,
@@ -214,7 +214,7 @@ impl World {
     }
 
     #[wasm_bindgen(getter)]
-    pub fn modified(&self) -> i32 {
+    pub fn modified(&self) -> u8 {
         self.modified
     }
 
