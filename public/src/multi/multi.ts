@@ -26,11 +26,11 @@ class Client {
 
 	rx!: number;
 	tx!: number;
-	#rxSum!: number;
-	#txSum!: number;
-	#networkAccumulator!: number;
-	#worldAccumulator!: number;
-	#updateAccumulator!: number;
+	private rxSum!: number;
+	private txSum!: number;
+	private networkAccumulator!: number;
+	private worldAccumulator!: number;
+	private updateAccumulator!: number;
 
 	id!: number;
 	room: string = "public";
@@ -38,34 +38,34 @@ class Client {
 	players: Map<number, Player> = new Map();
 
 	world: World = new World(WORLD_SIZE, WORLD_SIZE);
-	#lastUpdate!: Partial<PlayerData>;
-	#pendingPlacements!: Placement[];
+	private lastUpdate!: Partial<PlayerData>;
+	private pendingPlacements!: Placement[];
 
-	#reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
+	private reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
 
 	constructor() {
 		this.me.name = localStorage["creation/name"] || PLAYER_DEFAULT_NAME;
-		this.#reset();
+		this.reset();
 		this.connect();
 	}
 
-	#reset() {
+	private reset() {
 		this.rx = 0;
 		this.tx = 0;
-		this.#rxSum = 0;
-		this.#txSum = 0;
-		this.#networkAccumulator = 0;
-		this.#worldAccumulator = 0;
-		this.#updateAccumulator = 0;
+		this.rxSum = 0;
+		this.txSum = 0;
+		this.networkAccumulator = 0;
+		this.worldAccumulator = 0;
+		this.updateAccumulator = 0;
 
 		this.id = 0;
 		this.players = new Map();
 		this.players.set(this.id, this.me);
 
-		this.#lastUpdate = {};
-		this.#pendingPlacements = [];
+		this.lastUpdate = {};
+		this.pendingPlacements = [];
 
-		if (this.#reconnectTimeout) clearTimeout(this.#reconnectTimeout);
+		if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
 	}
 
 	connect() {
@@ -73,41 +73,41 @@ class Client {
 		const protocol = document.location.protocol === "https:" ? "wss:" : "ws:";
 		this.ws = new WebSocket(`${protocol}//${document.location.host}/ws`);
 		this.ws.binaryType = "arraybuffer";
-		this.ws.addEventListener("open", () => this.#open());
-		this.ws.addEventListener("message", (msg) => this.#rawmsg(msg));
-		this.ws.addEventListener("error", (error) => this.#error(error));
-		this.ws.addEventListener("close", (event) => this.#close(event));
+		this.ws.addEventListener("open", () => this.open());
+		this.ws.addEventListener("message", (msg) => this.rawmsg(msg));
+		this.ws.addEventListener("error", (error) => this.error(error));
+		this.ws.addEventListener("close", (event) => this.close(event));
 	}
 
 	disconnect() {
 		if (this.ws.readyState !== WebSocket.OPEN && this.ws.readyState !== WebSocket.CONNECTING)
 			return;
-		this.#reset();
+		this.reset();
 		this.ws.close();
 	}
 
 	sync(room?: string) {
 		if (room) this.room = room;
-		this.#send({
+		this.send({
 			$case: "init",
 			init: { room: this.room, x: this.me.x, y: this.me.y, name: this.me.name },
 		});
 	}
 
-	#open() {
+	private open() {
 		this.sync();
 	}
 
-	#error(error: Event) {
+	private error(error: Event) {
 		console.error(error);
 		addSystemMessage("Failed to connect to server, see console for more info");
 		addSystemMessage("Trying to reconnect in 3 seconds");
-		if (this.#reconnectTimeout) clearTimeout(this.#reconnectTimeout);
-		this.#reconnectTimeout = setTimeout(() => this.connect(), 3000);
+		if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
+		this.reconnectTimeout = setTimeout(() => this.connect(), 3000);
 	}
 
-	#close(event: CloseEvent) {
-		this.#reset();
+	private close(event: CloseEvent) {
+		this.reset();
 		let msg = `Closed with code ${event.code}`;
 		if (event.reason) msg += `: ${event.reason}`;
 		if (!event.wasClean) msg += ` (unclean)`;
@@ -116,24 +116,24 @@ class Client {
 		addSystemMessage("Reconnect with /connect");
 	}
 
-	#send(payload: ClientPayload) {
+	private send(payload: ClientPayload) {
 		if (this.ws.readyState !== WebSocket.OPEN) return false;
 		const buf = ClientMessage.encode({ payload }).finish();
-		this.#txSum += buf.byteLength;
+		this.txSum += buf.byteLength;
 		this.ws.send(buf);
 		return true;
 	}
 
-	#rawmsg(event: MessageEvent<ArrayBuffer>) {
+	private rawmsg(event: MessageEvent<ArrayBuffer>) {
 		try {
 			const buf = new Uint8Array(event.data);
-			this.#rxSum += buf.byteLength;
+			this.rxSum += buf.byteLength;
 			const { payload } = ServerMessage.decode(buf);
 			if (!payload) {
 				console.error("Empty message received");
 				return;
 			}
-			this.#msg(payload);
+			this.msg(payload);
 		} catch (e) {
 			console.error(e);
 			addSystemMessage("Failed to parse sever message, see dev console");
@@ -141,7 +141,7 @@ class Client {
 		}
 	}
 
-	#applyUpdate(updates: PlayerUpdate[]) {
+	private applyUpdate(updates: PlayerUpdate[]) {
 		for (const update of updates) {
 			const player = this.players.getOrInsertComputed(update.id, () =>
 				update.id === this.id ? this.me : new Player(),
@@ -150,7 +150,7 @@ class Client {
 		}
 	}
 
-	#msg(payload: ServerPayload) {
+	private msg(payload: ServerPayload) {
 		switch (payload.$case) {
 			case "init": {
 				const data = payload.init;
@@ -159,7 +159,7 @@ class Client {
 				this.players.clear();
 				if (!data.world) return;
 				this.world = new World(data.world.width, data.world.height, data.world.data);
-				this.#applyUpdate(data.updates);
+				this.applyUpdate(data.updates);
 				const parts: LogColorPart[] = [
 					"Joined room ",
 					{ color: "white", text: this.room },
@@ -172,7 +172,7 @@ class Client {
 			}
 			case "update": {
 				const data = payload.update;
-				if (data.updates.length) this.#applyUpdate(data.updates);
+				if (data.updates.length) this.applyUpdate(data.updates);
 				if (data.step) this.world.step();
 				break;
 			}
@@ -255,62 +255,62 @@ class Client {
 	}
 
 	chat(msg: string) {
-		this.#send({ $case: "chat", chat: { msg } });
+		this.send({ $case: "chat", chat: { msg } });
 	}
 	rename(name: string) {
 		name = name.trim();
 		if (!name) return;
 		if (this.ws.readyState === WebSocket.OPEN)
-			this.#send({ $case: "rename", rename: { name } });
+			this.send({ $case: "rename", rename: { name } });
 		else this.me.name = name;
 	}
 	place(x: number, y: number, block: number) {
-		if (this.ws.readyState === WebSocket.OPEN) this.#pendingPlacements.push({ x, y, block });
+		if (this.ws.readyState === WebSocket.OPEN) this.pendingPlacements.push({ x, y, block });
 		else placeBlock(this.me, x, y, block);
 	}
 	rooms() {
-		this.#send({ $case: "rooms", rooms: {} });
+		this.send({ $case: "rooms", rooms: {} });
 	}
 
 	update(dt: number) {
 		if (this.ws.readyState !== WebSocket.OPEN) {
-			this.#worldAccumulator += dt;
-			if (this.#worldAccumulator >= WORLD_STEP_MS) {
+			this.worldAccumulator += dt;
+			if (this.worldAccumulator >= WORLD_STEP_MS) {
 				this.world.step();
-				this.#worldAccumulator %= WORLD_STEP_MS;
+				this.worldAccumulator %= WORLD_STEP_MS;
 			}
 			return;
 		}
-		this.#networkAccumulator += dt;
-		if (this.#networkAccumulator >= 1000) {
-			this.#networkAccumulator %= 1000;
-			this.rx = this.#rxSum / 1000;
-			this.tx = this.#txSum / 1000;
-			this.#rxSum = 0;
-			this.#txSum = 0;
+		this.networkAccumulator += dt;
+		if (this.networkAccumulator >= 1000) {
+			this.networkAccumulator %= 1000;
+			this.rx = this.rxSum / 1000;
+			this.tx = this.txSum / 1000;
+			this.rxSum = 0;
+			this.txSum = 0;
 		}
-		this.#updateAccumulator += dt;
-		if (this.#updateAccumulator < SERVER_STEP_MS) return;
-		this.#updateAccumulator %= SERVER_STEP_MS;
+		this.updateAccumulator += dt;
+		if (this.updateAccumulator < SERVER_STEP_MS) return;
+		this.updateAccumulator %= SERVER_STEP_MS;
 		const update: ClientUpdate = { blocks: [] };
 		let different = false;
-		if ((["lr", "ud"] as const).find((k) => this.me[k] !== this.#lastUpdate[k])) {
+		if ((["lr", "ud"] as const).find((k) => this.me[k] !== this.lastUpdate[k])) {
 			for (const k of ["x", "y", "xv", "yv", "lr", "ud", "psa"] as const)
 				update[k] = this.me[k];
 			different = true;
 		}
-		if (this.me.typing !== this.#lastUpdate.typing) {
+		if (this.me.typing !== this.lastUpdate.typing) {
 			update.typing = this.me.typing;
 			different = true;
 		}
-		if (this.#pendingPlacements.length > 0) {
-			update.blocks = this.#pendingPlacements;
-			this.#pendingPlacements = [];
+		if (this.pendingPlacements.length > 0) {
+			update.blocks = this.pendingPlacements;
+			this.pendingPlacements = [];
 			different = true;
 		}
 		if (different) {
-			Object.assign(this.#lastUpdate, update);
-			this.#send({ $case: "update", update });
+			Object.assign(this.lastUpdate, update);
+			this.send({ $case: "update", update });
 		}
 	}
 }
