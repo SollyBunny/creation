@@ -1,5 +1,9 @@
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
+use rayon::prelude::*;
+
+// Export the async worker-pool initializer to JavaScript.
+pub use wasm_bindgen_rayon::init_thread_pool;
 
 #[wasm_bindgen(start)]
 pub fn main() {
@@ -112,7 +116,10 @@ fn wrap(value: i32, size: usize) -> usize {
 pub struct World {
     width: usize,
     height: usize,
+
+    // Published world and simulation working buffer.
     data: Vec<u8>,
+    back: Vec<u8>,
 
     // Security flood deduplication.
     queued: Vec<u8>,
@@ -128,16 +135,13 @@ pub struct World {
     pending_vacated: Vec<usize>,
 
     // Sparse scheduler.
-    //
-    // candidate_mark prevents duplicate entries in next_active.
-    // next_active is the candidate list for the following step.
     candidate_mark: Vec<u8>,
     next_active: Vec<usize>,
 
     // Cells stamped with FLAG_MOVED during the current step.
-    // Only these cells need their flag cleared next step.
     moved_cells: Vec<usize>,
 }
+
 
 #[wasm_bindgen]
 impl World {
@@ -171,6 +175,7 @@ impl World {
         let mut world = World {
             width,
             height,
+            back: data.clone(),
             data,
             queued: vec![0; len],
             modified: 0,
@@ -203,6 +208,9 @@ impl World {
             for x in -4..4 {
                 world.set_byte_wrapped(x, 10, tile_byte(Block::PLASMA, x, 10));
             }
+
+            // set_byte_wrapped operates on the simulation buffer.
+            world.data.copy_from_slice(&world.back);
         }
 
         Ok(world)
@@ -210,7 +218,7 @@ impl World {
 
     #[wasm_bindgen(getter)]
     pub fn data(&self) -> Uint8Array {
-        unsafe { Uint8Array::view(&self.data) }
+        Uint8Array::from(self.data.as_slice())
     }
 
     #[wasm_bindgen(getter)]
@@ -239,7 +247,11 @@ impl World {
         let i = self.index(x, y);
         let old = self.data[i];
 
-        self.write_index(i, tile_byte(block, x, y));
+        let new_byte = tile_byte(block, x, y);
+        if self.data[i] != new_byte {
+            self.data[i] = new_byte;
+            self.schedule_neighborhood(i);
+        }
 
         if block_of(old) != Block::AIR as u8 {
             self.pending_vacated.push(i);
@@ -248,13 +260,18 @@ impl World {
 
     /// Get a block, bounds checked
     pub fn get(&self, x: i32, y: i32) -> u8 {
-        block_of(self.byte(x, y))
+        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
+            return Block::AIR as u8;
+        }
+
+        block_of(self.data[self.index(x, y)])
     }
 
     /// Get a block, coordinates are wrapped
     #[wasm_bindgen(js_name = getWrapped)]
     pub fn get_wrapped(&self, x: i32, y: i32) -> u8 {
-        block_of(self.byte_wrapped(x, y))
+        let i = self.index_usize(self.wrap_x(x), self.wrap_y(y));
+        block_of(self.data[i])
     }
 
     /// One simulation tick:
@@ -262,9 +279,17 @@ impl World {
     pub fn step(&mut self) {
         self.modified = self.modified.wrapping_add(1);
 
+        // Parallel snapshot copy. Each destination byte is written once;
+        // the published source is read-only during this synchronous call.
+        self.back
+            .par_iter_mut()
+            .zip(self.data.par_iter())
+            .for_each(|(dst, src)| *dst = *src);
+
         // Clear MOVED only on cells stamped during the previous step.
+        // Keep this ordered: moved_cells may contain duplicate indices.
         for &i in &self.moved_cells {
-            self.data[i] &= !FLAG_MOVED;
+            self.back[i] &= !FLAG_MOVED;
         }
 
         self.moved_cells.clear();
@@ -288,7 +313,7 @@ impl World {
 
         while k < self.active.len() {
             let i = self.active[k];
-            let b = self.data[i];
+            let b = self.back[i];
 
             if block_of(b) == Block::AIR as u8 || b & FLAG_SECURE != 0 {
                 self.active.swap_remove(k);
@@ -298,38 +323,38 @@ impl World {
         }
 
         // Match the original x-major, top-to-bottom order.
-        self.active.sort_unstable_by_key(|&i| {
+        self.active.par_sort_unstable_by_key(|&i| {
             let x = i % self.width;
             let y = i / self.width;
             x * self.height + y
         });
 
-        // Reactions.
+        // Reactions stay sequential because later cells observe earlier writes.
         let active_len = self.active.len();
 
         for k in 0..active_len {
             self.react(self.active[k]);
         }
 
-        // Security propagation.
+        // Security propagation stays sequential because the flood is transitive.
         self.security_flood();
 
-        // Movement. Keep the same active-list snapshot behavior as the
-        // original implementation.
+        // Movement stays sequential: recursive displacement and collisions
+        // depend on the exact original traversal order.
         let active_len = self.active.len();
 
         for k in 0..active_len {
             self.move_at(self.active[k], 0, false);
         }
 
-        // Process cells emptied during reactions or movement.
+        // Vacancy cascades stay sequential because processing can add more vacancies.
         self.process_vacated();
 
         // Every still-insecure active tile must get another turn,
         // even if it did not change during this step.
         for k in 0..self.active.len() {
             let i = self.active[k];
-            let b = self.data[i];
+            let b = self.back[i];
 
             if block_of(b) != Block::AIR as u8 && b & FLAG_SECURE == 0 {
                 self.schedule_candidate(i);
@@ -341,7 +366,7 @@ impl World {
 
         while k < self.next_active.len() {
             let i = self.next_active[k];
-            let b = self.data[i];
+            let b = self.back[i];
 
             if block_of(b) == Block::AIR as u8 || b & FLAG_SECURE != 0 {
                 self.next_active.swap_remove(k);
@@ -352,11 +377,14 @@ impl World {
         }
 
         // Restore the original traversal order for the next step.
-        self.next_active.sort_unstable_by_key(|&i| {
+        self.next_active.par_sort_unstable_by_key(|&i| {
             let x = i % self.width;
             let y = i / self.width;
             x * self.height + y
         });
+
+        // Publish the completed tick.
+        std::mem::swap(&mut self.data, &mut self.back);
     }
 }
 
@@ -377,16 +405,8 @@ impl World {
         wrap(y, self.height)
     }
 
-    fn byte(&self, x: i32, y: i32) -> u8 {
-        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
-            return 0;
-        }
-
-        self.data[self.index(x, y)]
-    }
-
     fn byte_wrapped(&self, x: i32, y: i32) -> u8 {
-        self.data[self.index_usize(self.wrap_x(x), self.wrap_y(y))]
+        self.back[self.index_usize(self.wrap_x(x), self.wrap_y(y))]
     }
 
     // Add a candidate once to the next step's queue.
@@ -421,18 +441,18 @@ impl World {
     // All simulation writes go through this function so the sparse
     // scheduler can observe changes.
     fn write_index(&mut self, i: usize, byte: u8) {
-        if self.data[i] == byte {
+        if self.back[i] == byte {
             return;
         }
 
-        self.data[i] = byte;
+        self.back[i] = byte;
         self.schedule_neighborhood(i);
     }
 
     fn set_byte_wrapped(&mut self, x: i32, y: i32, byte: u8) {
         let i = self.index_usize(self.wrap_x(x), self.wrap_y(y));
 
-        if byte == 0 && self.data[i] != 0 {
+        if byte == 0 && self.back[i] != 0 {
             self.vacated.push(i);
         }
 
@@ -465,7 +485,7 @@ impl World {
             let idx = self.work[i];
             i += 1;
 
-            let b = self.data[idx];
+            let b = self.back[idx];
 
             if b == 0 || b & FLAG_SECURE != 0 {
                 continue;
@@ -473,7 +493,7 @@ impl World {
 
             self.consider_security(idx);
 
-            let nb = self.data[idx];
+            let nb = self.back[idx];
 
             if nb & FLAG_SECURE == 0 || matter_of(block_of(nb)) == Matter::LIQUID {
                 continue;
@@ -497,7 +517,7 @@ impl World {
     fn native(&mut self, x: i32, y: i32) {
         let i = self.index_usize(self.wrap_x(x), self.wrap_y(y));
 
-        let b = self.data[i];
+        let b = self.back[i];
 
         if b == 0 || b & FLAG_SECURE != 0 || self.queued[i] != 0 {
             return;
@@ -512,7 +532,7 @@ impl World {
     }
 
     fn consider_security(&mut self, i: usize) {
-        let b = self.data[i];
+        let b = self.back[i];
 
         if block_of(b) == Block::AIR as u8 {
             return;
@@ -567,7 +587,7 @@ impl World {
     }
 
     fn react(&mut self, i: usize) {
-        let b = self.data[i];
+        let b = self.back[i];
         let block = block_of(b);
 
         if block != Block::WATER as u8 && block != Block::LAVA as u8 {
@@ -578,7 +598,7 @@ impl World {
         let y = (i / self.width) as i32;
 
         for d in 0..4 {
-            let current = block_of(self.data[i]);
+            let current = block_of(self.back[i]);
 
             if current != Block::WATER as u8 && current != Block::LAVA as u8 {
                 break;
@@ -616,7 +636,7 @@ impl World {
     }
 
     fn move_at(&mut self, i: usize, depth: usize, force: bool) -> bool {
-        let b = self.data[i];
+        let b = self.back[i];
 
         if block_of(b) == Block::AIR as u8
             || (b & FLAG_MOVED != 0 && !force)
@@ -661,7 +681,7 @@ impl World {
 
                     self.try_move(sx, y, sx, y + 1, depth, force);
                 } else {
-                    self.write_index(i, flip_tendency(self.data[i]));
+                    self.write_index(i, flip_tendency(self.back[i]));
                 }
             }
         } else if matter == Matter::RISING {
@@ -723,7 +743,7 @@ impl World {
             }
 
             if !r {
-                self.write_index(i, flip_tendency(self.data[i]));
+                self.write_index(i, flip_tendency(self.back[i]));
             }
 
             moved = r;
@@ -737,7 +757,7 @@ impl World {
         let sy = self.wrap_y(fy);
 
         let src = self.index_usize(sx, sy);
-        let b = self.data[src];
+        let b = self.back[src];
 
         if block_of(b) == Block::AIR as u8 || (b & FLAG_MOVED != 0 && !force) {
             return false;
@@ -747,7 +767,7 @@ impl World {
         let dy = self.wrap_y(ty);
 
         let dst = self.index_usize(dx, dy);
-        let occupant = self.data[dst];
+        let occupant = self.back[dst];
 
         if block_of(occupant) != Block::AIR as u8 {
             if (matter_of(block_of(b)) == Matter::LIQUID && depth >= 5)
@@ -787,7 +807,7 @@ impl World {
             let hole = self.vacated[k];
             k += 1;
 
-            if block_of(self.data[hole]) != Block::AIR as u8 {
+            if block_of(self.back[hole]) != Block::AIR as u8 {
                 continue;
             }
 
@@ -799,7 +819,7 @@ impl World {
                 let ny = self.wrap_y(y + oy);
 
                 let ni = self.index_usize(nx, ny);
-                let b = self.data[ni];
+                let b = self.back[ni];
 
                 if b & FLAG_SECURE == 0 {
                     continue;
@@ -848,7 +868,7 @@ impl World {
                         tendency_of(b)
                     };
 
-                    self.write_index(ni, with_tendency(self.data[ni], tendency));
+                    self.write_index(ni, with_tendency(self.back[ni], tendency));
 
                     if self.try_move(nx as i32, ny as i32, x, y, 0, false) {
                         break;

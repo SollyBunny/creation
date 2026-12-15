@@ -1,4 +1,4 @@
-import init from "./wasm/tile_simulation_wasm.js";
+import init, { initThreadPool } from "./wasm/tile_simulation_wasm.js";
 export { Block, World } from "./wasm/tile_simulation_wasm.js";
 
 if (typeof process !== "undefined") {
@@ -11,3 +11,6 @@ if (typeof process !== "undefined") {
 } else {
 	await init();
 }
+
+const threads = navigator.hardwareConcurrency || 4;
+await initThreadPool(threads);
