@@ -4,8 +4,8 @@
 		"dev": "vite",
 		"build": "vite build",
 		"run": "node ./dist/index.js",
-		"format": "prettier --write \"**/*.{html,css,js,jsx,ts,tsx,json,yml,sql}\"",
-		"format-check": "prettier --check \"**/*.{html,css,js,jsx,ts,tsx,json,yml,sql}\"",
+		"format": "prettier --write \"**/*.{html,css,js,jsx,mjs,ts,tsx,json,yml,sql}\"",
+		"format-check": "prettier --check \"**/*.{html,css,js,mjs,jsx,ts,tsx,json,yml,sql}\"",
 		"lint": "eslint . --fix",
 		"lint-check": "eslint ."
 	},

@@ -260,8 +260,7 @@ class Client {
 	rename(name: string) {
 		name = name.trim();
 		if (!name) return;
-		if (this.ws.readyState === WebSocket.OPEN)
-			this.send({ $case: "rename", rename: { name } });
+		if (this.ws.readyState === WebSocket.OPEN) this.send({ $case: "rename", rename: { name } });
 		else this.me.name = name;
 	}
 	place(x: number, y: number, block: number) {
