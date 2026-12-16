@@ -131,7 +131,7 @@ class ServerPlayer implements PlayerData {
 	room: Room;
 	ws: WebSocket;
 	id: number;
-	name: string = "?";
+	name: string = PLAYER_DEFAULT_NAME;
 	hue: number;
 	x = 0;
 	y = 0;

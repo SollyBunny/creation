@@ -1,5 +1,5 @@
 import { logColored, renderColored, type LogColorPart } from "./log-color";
-import multi from "./multi/multi";
+import multi from "./multi/client";
 import { MAX_CHAT_LENGTH } from "./multi/shared";
 import { type Vec2 } from "./types";
 

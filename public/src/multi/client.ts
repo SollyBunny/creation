@@ -1,6 +1,6 @@
 import { addChatMessage, addSystemMessage } from "../chat.ts";
-import { placeBlock } from "../index.ts";
 import { type LogColorPart } from "../log-color.ts";
+import { wrap } from "../math.ts";
 import { Player } from "../player.ts";
 import {
 	ClientMessage,
@@ -10,6 +10,7 @@ import {
 	type PlayerData,
 	type PlayerUpdate,
 } from "../proto/messages.ts";
+import { PoofSystem } from "../render/poof.ts";
 import { World } from "../world.ts";
 import {
 	PLAYER_DEFAULT_COLOR,
@@ -36,6 +37,7 @@ class Client {
 	room: string = "public";
 	me = new Player();
 	players: Map<number, Player> = new Map();
+	poofs = new PoofSystem();
 
 	world: World = new World(WORLD_SIZE, WORLD_SIZE);
 	private lastUpdate!: Partial<PlayerData>;
@@ -179,8 +181,11 @@ class Client {
 			case "placement": {
 				const data = payload.placement;
 				const player = this.players.get(data.id);
-				for (const placement of data.blocks)
-					placeBlock(player, placement.x, placement.y, placement.block);
+				for (const { x, y, block } of data.blocks) {
+					this.world.place(x, y, block);
+					player?.zaps.spawn(x, y);
+					this.poofs.spawn(x, y);
+				}
 				break;
 			}
 			case "join": {
@@ -264,14 +269,23 @@ class Client {
 		else this.me.name = name;
 	}
 	place(x: number, y: number, block: number) {
-		if (this.ws.readyState === WebSocket.OPEN) this.pendingPlacements.push({ x, y, block });
-		else placeBlock(this.me, x, y, block);
+		x = wrap(x, this.world.width);
+		y = wrap(y, this.world.height);
+		if (this.world.get(x, y) === block) return;
+		if (this.ws.readyState === WebSocket.OPEN) {
+			this.pendingPlacements.push({ x, y, block });
+		} else {
+			this.poofs.spawn(x, y);
+			this.me.zaps.spawn(x, y);
+		}
 	}
 	rooms() {
 		this.send({ $case: "rooms", rooms: {} });
 	}
 
 	update(dt: number) {
+		this.players.forEach((player) => player.update(dt, this.world));
+		this.poofs.update(dt);
 		if (this.ws.readyState !== WebSocket.OPEN) {
 			this.worldAccumulator += dt;
 			if (this.worldAccumulator >= WORLD_STEP_MS) {

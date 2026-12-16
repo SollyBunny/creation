@@ -1,20 +1,19 @@
 import "./chat.ts";
 import { frameTiming, tickFrame } from "./frame-timing.ts";
 import "./map-polyfill.ts";
-import { clamp, wrap, wrappedDelta } from "./math.ts";
-import multi from "./multi/multi.ts";
+import { clamp, wrappedDelta } from "./math.ts";
+import client from "./multi/client.ts";
 import { type Player } from "./player.ts";
-import { PoofSystem } from "./render/poof.ts";
 import { renderWorld } from "./render/world.ts";
 import { Block } from "./world.ts";
 
-multi.connect();
+client.connect();
 
 Error.stackTraceLimit = 15;
 
 // @ts-expect-error Add global debug
 globalThis.debug = {
-	multi,
+	client,
 	frameTiming,
 };
 
@@ -49,15 +48,13 @@ window.addEventListener("resize", resize);
 /** World-block position to screen pixels. */
 function toScreen(x: number, y: number) {
 	const blockSize = getBlockSize();
-	if (x === multi.me.x && y === multi.me.y)
-		return { x: can.width / 2, y: can.height / 2 + (multi.me.height / 2) * blockSize };
+	if (x === client.me.x && y === client.me.y)
+		return { x: can.width / 2, y: can.height / 2 + (client.me.height / 2) * blockSize };
 	return {
-		x: can.width / 2 + wrappedDelta(x - camera.x, multi.world.width) * blockSize,
-		y: can.height / 2 + wrappedDelta(y - camera.y, multi.world.width) * blockSize,
+		x: can.width / 2 + wrappedDelta(x - camera.x, client.world.width) * blockSize,
+		y: can.height / 2 + wrappedDelta(y - camera.y, client.world.width) * blockSize,
 	};
 }
-
-const poofs = new PoofSystem();
 
 // Block palette: the selected button is outlined in the name-text colour.
 let selectedBlock = Block.PLASMA;
@@ -83,24 +80,11 @@ window.addEventListener("keydown", (event) => {
 	}
 });
 
-export function placeBlock(player: Player | undefined, x: number, y: number, block: Block) {
-	multi.world.place(x, y, block);
-	poofs.spawn(x, y);
-	player?.zaps.spawn(x, y);
-}
-
-function localPlaceBlock(x: number, y: number, block: Block) {
-	x = wrap(x, multi.world.width);
-	y = wrap(y, multi.world.height);
-	if (multi.world.get(x, y) === block) return;
-	multi.place(x, y, block);
-}
-
 /** Bresenham between two wrapped cells. The delta takes the short way around
  * the looping world, and every visited cell is wrapped before placement. */
 function paintLine(x0: number, y0: number, dx: number, dy: number, block: Block) {
-	dx = wrappedDelta(dx, multi.world.width);
-	dy = wrappedDelta(dy, multi.world.height);
+	dx = wrappedDelta(dx, client.world.width);
+	dy = wrappedDelta(dy, client.world.height);
 
 	const sx = Math.sign(dx);
 	const sy = Math.sign(dy);
@@ -111,7 +95,7 @@ function paintLine(x0: number, y0: number, dx: number, dy: number, block: Block)
 	let err = adx - ady;
 	const steps = Math.max(adx, ady);
 	for (let i = 0; i <= steps; i++) {
-		localPlaceBlock(x, y, block);
+		client.place(x, y, block);
 		if (x === x0 + dx && y === y0 + dy) break;
 		const e2 = 2 * err;
 		if (e2 > -ady) {
@@ -145,7 +129,7 @@ function paintAtScreen(sx: number, sy: number) {
 			paintBlock,
 		);
 	} else {
-		localPlaceBlock(x, y, paintBlock);
+		client.place(x, y, paintBlock);
 	}
 	lastPaintCell = { x, y };
 }
@@ -204,82 +188,81 @@ can.addEventListener("wheel", (event) => {
 });
 
 function allButMeLast<T>(fn: (player: Player) => T): T {
-	for (const player of multi.players.values()) {
-		if (player === multi.me) continue;
+	for (const player of client.players.values()) {
+		if (player === client.me) continue;
 		fn(player);
 	}
-	return fn(multi.me);
+	return fn(client.me);
+}
+
+function time(key: keyof typeof frameTiming, fn: () => void) {
+	const start = performance.now();
+	fn();
+	frameTiming[key] = performance.now() - start;
 }
 
 function frame() {
 	if (!gl || !ctx) return;
 
-	const blockSize = getBlockSize();
-
 	const dt = tickFrame();
 	window.requestAnimationFrame(frame);
 
-	const deltaUpdateStart = performance.now();
+	time("deltaUpdate", () => {
+		client.me.ud =
+			Number(keys.has("w") || keys.has(" ") || keys.has("arrowup")) -
+			Number(keys.has("s") || keys.has("arrowdown"));
+		client.me.lr =
+			Number(keys.has("d") || keys.has("arrowright")) -
+			Number(keys.has("a") || keys.has("arrowleft"));
 
-	multi.me.ud =
-		Number(keys.has("w") || keys.has(" ") || keys.has("arrowup")) -
-		Number(keys.has("s") || keys.has("arrowdown"));
-	multi.me.lr =
-		Number(keys.has("d") || keys.has("arrowright")) -
-		Number(keys.has("a") || keys.has("arrowleft"));
+		client.update(dt);
 
-	if (allButMeLast((player) => player.update(dt, multi.world))) multi.update(dt);
+		camera.x = client.me.x;
+		camera.y = client.me.y - client.me.height / 2;
 
-	poofs.update(dt);
-	camera.x = multi.me.x;
-	camera.y = multi.me.y - multi.me.height / 2;
+		// Keep painting while the button is held, even when the cursor is still:
+		// the camera follows the player, so the tile under it changes as we fall
+		// or walk. Pointer events alone only fire when the cursor actually moves.
+		if (painting && cursor) paintAtScreen(cursor.x, cursor.y);
+	});
 
-	// Keep painting while the button is held, even when the cursor is still:
-	// the camera follows the player, so the tile under it changes as we fall
-	// or walk. Pointer events alone only fire when the cursor actually moves.
-	if (painting && cursor) paintAtScreen(cursor.x, cursor.y);
+	time("deltaRender", () => {
+		const blockSize = getBlockSize();
 
-	frameTiming.deltaUpdate = performance.now() - deltaUpdateStart;
+		renderWorld(gl, client.world, camera.x, camera.y, blockSize);
 
-	const deltaRenderGlStart = performance.now();
-	renderWorld(gl, multi.world, camera.x, camera.y, blockSize);
-	frameTiming.deltaRenderGl = performance.now() - deltaRenderGlStart;
+		ctx.clearRect(0, 0, can.width, can.height);
 
-	const deltaRenderStart = performance.now();
+		allButMeLast((player) => player.render(ctx, toScreen, blockSize));
+		allButMeLast((player) => player.renderSpeech(ctx, toScreen, blockSize));
+		allButMeLast((player) => player.renderName(ctx, toScreen, blockSize));
 
-	ctx.clearRect(0, 0, can.width, can.height);
+		client.poofs.draw(ctx, toScreen, blockSize);
 
-	allButMeLast((player) => player.render(ctx, toScreen, blockSize));
-	allButMeLast((player) => player.renderSpeech(ctx, toScreen, blockSize));
-	allButMeLast((player) => player.renderName(ctx, toScreen, blockSize));
+		const fps = (value: number) => (isFinite(value) ? value.toFixed(2) : "--");
 
-	poofs.draw(ctx, toScreen, blockSize);
+		ctx.fillStyle = "black";
+		ctx.font = '12px "Bitstream Vera Sans", sans-serif';
+		ctx.textAlign = "left";
+		ctx.textBaseline = "top";
+		ctx.lineJoin = "round";
+		ctx.lineWidth = 2;
+		ctx.strokeStyle = "#ffffff";
 
-	const fps = (value: number) => (isFinite(value) ? value.toFixed(2) : "--");
+		const drawOutlinedText = (text: string, x: number, y: number) => {
+			ctx.strokeText(text, x, y);
+			ctx.fillText(text, x, y);
+		};
 
-	ctx.fillStyle = "black";
-	ctx.font = '12px "Bitstream Vera Sans", sans-serif';
-	ctx.textAlign = "left";
-	ctx.textBaseline = "top";
-	ctx.lineJoin = "round";
-	ctx.lineWidth = 2;
-	ctx.strokeStyle = "#ffffff";
-
-	const drawOutlinedText = (text: string, x: number, y: number) => {
-		ctx.strokeText(text, x, y);
-		ctx.fillText(text, x, y);
-	};
-
-	drawOutlinedText(`avg ${fps(frameTiming.fpsAvg)} min ${fps(frameTiming.fpsMin)}`, 5, 5);
-	drawOutlinedText(
-		`ctx ${fps(frameTiming.deltaRender)} gl ${fps(frameTiming.deltaRenderGl)} update ${fps(frameTiming.deltaUpdate)}`,
-		5,
-		20,
-	);
-	if (multi.ws.readyState === WebSocket.OPEN)
-		drawOutlinedText(`rx ${fps(multi.rx)}k tx ${fps(multi.tx)}k`, 5, 35);
-
-	frameTiming.deltaRender = performance.now() - deltaRenderStart;
+		drawOutlinedText(`avg ${fps(frameTiming.fpsAvg)} min ${fps(frameTiming.fpsMin)}`, 5, 5);
+		drawOutlinedText(
+			`ctx ${fps(frameTiming.deltaRender)} update ${fps(frameTiming.deltaUpdate)}`,
+			5,
+			20,
+		);
+		if (client.ws.readyState === WebSocket.OPEN)
+			drawOutlinedText(`rx ${fps(client.rx)}k tx ${fps(client.tx)}k`, 5, 35);
+	});
 }
 
 if (gl && ctx) window.requestAnimationFrame(frame);
