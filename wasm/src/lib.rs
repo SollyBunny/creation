@@ -143,9 +143,6 @@ pub struct World {
 impl World {
     #[wasm_bindgen(constructor)]
     pub fn new(width: u32, height: u32, data: Option<Uint8Array>) -> Result<World, JsValue> {
-        let width = width as usize;
-        let height = height as usize;
-
         if width == 0 || height == 0 {
             return Err(JsValue::from_str("World dimensions must be non-zero"));
         }
@@ -156,7 +153,7 @@ impl World {
 
         if data
             .as_ref()
-            .is_some_and(|data| data.length() as usize != len)
+            .is_some_and(|data| data.length() != len)
         {
             return Err(JsValue::from_str("Input data doesn't match dimensions"));
         }
@@ -165,14 +162,14 @@ impl World {
 
         let data = match data {
             Some(data) => data.to_vec(),
-            None => vec![0; len],
+            None => vec![0; len as usize],
         };
 
         let mut world = World {
-            width,
-            height,
+            width: width as usize,
+            height: height as usize,
             data,
-            queued: vec![0; len],
+            queued: vec![0; len as usize],
             modified: 0,
 
             work: Vec::new(),
@@ -180,7 +177,7 @@ impl World {
             vacated: Vec::new(),
             pending_vacated: Vec::new(),
 
-            candidate_mark: vec![0; len],
+            candidate_mark: vec![0; len as usize],
             next_active: Vec::new(),
             moved_cells: Vec::new(),
         };
