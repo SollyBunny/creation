@@ -1,4 +1,4 @@
-import init from "./wasm/tile_simulation_wasm.js";
+import init, { main } from "./wasm/tile_simulation_wasm.js";
 export { Block, World } from "./wasm/tile_simulation_wasm.js";
 
 if (typeof process !== "undefined") {
@@ -11,3 +11,5 @@ if (typeof process !== "undefined") {
 } else {
 	await init();
 }
+
+main();
