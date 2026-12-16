@@ -7,8 +7,6 @@ import { type Player } from "./player.ts";
 import { renderWorld } from "./render/world.ts";
 import { Block } from "./world.ts";
 
-client.connect();
-
 Error.stackTraceLimit = 15;
 
 // @ts-expect-error Add global debug
@@ -17,14 +15,32 @@ globalThis.debug = {
 	frameTiming,
 };
 
+let globalErrored = false;
+function globalError(error: string) {
+	globalErrored = true;
+	let element = document.getElementById("error") as HTMLDivElement | undefined;
+	if (!element) {
+		element = document.createElement("div");
+		element.classList.add("error");
+		element.id = "error";
+		element.append(document.createTextNode("See dev console for more info"));
+		document.body.append(element);
+	}
+	element.insertBefore(document.createElement("br"), element.firstChild);
+	element.insertBefore(document.createTextNode(error), element.firstChild);
+}
+
 const worldCan = document.getElementById("world-canvas") as HTMLCanvasElement;
 const gl = worldCan.getContext("webgl2", { alpha: false, antialias: false });
 
 const can = document.getElementById("canvas") as HTMLCanvasElement;
 const ctx = can.getContext("2d", { alpha: true });
 
-if (!ctx) alert("Failed to create 2d context");
-if (!gl) alert("Failed to create webgl2 context");
+if (!ctx) globalError("Failed to create 2d context");
+if (!gl) globalError("Failed to create webgl2 context");
+
+if (!globalThis.crossOriginIsolated)
+	globalError("Content is not cross origin isolated, cannot create SBA");
 
 // Game coordinates are in blocks. BLOCK_SIZE converts them to screen pixels.
 const camera = { x: 0, y: 0 };
@@ -265,4 +281,7 @@ function frame() {
 	});
 }
 
-if (gl && ctx) window.requestAnimationFrame(frame);
+if (!globalErrored) {
+	client.connect();
+	window.requestAnimationFrame(frame);
+}

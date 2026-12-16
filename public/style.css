@@ -153,3 +153,17 @@ body {
 #chat-send:active {
 	color: #444;
 }
+
+.error {
+	background: #444;
+	position: fixed;
+	left: 0;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	font-size: 5vmin;
+	font-weight: bold;
+	text-align: center;
+	align-content: center;
+	padding: 5vmin;
+}
