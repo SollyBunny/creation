@@ -108,16 +108,13 @@ fn wrap(value: i32, size: usize) -> usize {
     value.rem_euclid(size as i32) as usize
 }
 
-#[wasm_bindgen]
-pub struct World {
+struct WorldSim {
     width: usize,
     height: usize,
     data: Vec<u8>,
 
     // Security flood deduplication.
     queued: Vec<u8>,
-
-    modified: u8,
 
     // Scratch data for the current step.
     work: Vec<usize>,
@@ -137,6 +134,23 @@ pub struct World {
     // Cells stamped with FLAG_MOVED during the current step.
     // Only these cells need their flag cleared next step.
     moved_cells: Vec<usize>,
+}
+
+struct PendingPlace {
+    i: usize,
+    byte: u8,
+}
+
+#[wasm_bindgen]
+pub struct World {
+    width: usize,
+    height: usize,
+    data: Vec<u8>,
+    modified: u8,
+
+    pending_places: Vec<PendingPlace>,
+
+    sim: WorldSim,
 }
 
 #[wasm_bindgen]
@@ -168,37 +182,32 @@ impl World {
         let mut world = World {
             width: width as usize,
             height: height as usize,
-            data,
-            queued: vec![0; len as usize],
             modified: 0,
+            pending_places: Vec::new(),
+            sim: WorldSim {
+                width: width as usize,
+                height: height as usize,
+                data: data.to_owned(),
 
-            work: Vec::new(),
-            active: Vec::new(),
-            vacated: Vec::new(),
-            pending_vacated: Vec::new(),
+                queued: vec![0; len as usize],
 
-            candidate_mark: vec![0; len as usize],
-            next_active: Vec::new(),
-            moved_cells: Vec::new(),
+                work: Vec::new(),
+                active: Vec::new(),
+                vacated: Vec::new(),
+                pending_vacated: Vec::new(),
+
+                candidate_mark: vec![0; len as usize],
+                next_active: Vec::new(),
+                moved_cells: Vec::new(),
+            },
+            data,
         };
 
-        // Seed the sparse scheduler from the initial world.
-        // This is a one-time scan, not a per-step scan.
-        for i in 0..world.data.len() {
-            let b = world.data[i];
-
-            if block_of(b) != Block::AIR as u8 && b & FLAG_SECURE == 0 {
-                world.schedule_candidate(i);
-            }
-
-            if b & FLAG_MOVED != 0 {
-                world.moved_cells.push(i);
-            }
-        }
+        world.sim.scan();
 
         if make_platform {
             for x in -4..4 {
-                world.set_byte_wrapped(x, 10, tile_byte(Block::PLASMA, x, 10));
+                world.place(wrap(x, world.width) as i32, 10, Block::PLASMA);
             }
         }
 
@@ -233,31 +242,67 @@ impl World {
 
         self.modified = self.modified.wrapping_add(1);
 
-        let i = self.index(x, y);
-        let old = self.data[i];
+        let i = y as usize * self.width + x as usize;
+        let byte = tile_byte(block, x, y);
 
-        self.write_index(i, tile_byte(block, x, y));
-
-        if block_of(old) != Block::AIR as u8 {
-            self.pending_vacated.push(i);
-        }
+        self.pending_places.push(PendingPlace { i, byte });
+        self.data[i] = byte;
     }
 
     /// Get a block, bounds checked
     pub fn get(&self, x: i32, y: i32) -> u8 {
-        block_of(self.byte(x, y))
+        if x < 0 || x >= self.width as i32 || y < 0 || y >= self.height as i32 {
+            0
+        } else {
+            block_of(self.data[y as usize * self.width + x as usize])
+        }
     }
 
     /// Get a block, coordinates are wrapped
     #[wasm_bindgen(js_name = getWrapped)]
     pub fn get_wrapped(&self, x: i32, y: i32) -> u8 {
-        block_of(self.byte_wrapped(x, y))
+        let i = wrap(y, self.height) * self.width + wrap(x, self.width);
+        block_of(self.data[i as usize])
+    }
+
+    #[wasm_bindgen]
+    pub fn step(&mut self) {
+        let pending_places = std::mem::take(&mut self.pending_places);
+        self.sim.step(pending_places);
+        self.data = self.sim.data.clone();
+    }
+}
+
+impl WorldSim {
+    /// Seed the sparse scheduler from the initial world.
+    /// This is a one-time scan, not a per-step scan.
+    fn scan(&mut self) {
+        for i in 0..self.data.len() {
+            let b = self.data[i];
+
+            if block_of(b) != Block::AIR as u8 && b & FLAG_SECURE == 0 {
+                self.schedule_candidate(i);
+            }
+
+            if b & FLAG_MOVED != 0 {
+                self.moved_cells.push(i);
+            }
+        }
     }
 
     /// One simulation tick:
     /// reactions -> security flood -> movement -> vacancy cascade.
-    pub fn step(&mut self) {
-        self.modified = self.modified.wrapping_add(1);
+    fn step(&mut self, pending_places: Vec<PendingPlace>) {
+        self.vacated.clear();
+        for PendingPlace { i, byte } in pending_places {
+            let old = self.data[i];
+
+            self.write_index(i, byte);
+
+            if block_of(old) != Block::AIR as u8 {
+                self.vacated.push(i);
+            }
+        }
 
         // Clear MOVED only on cells stamped during the previous step.
         for &i in &self.moved_cells {
@@ -266,8 +311,6 @@ impl World {
 
         self.moved_cells.clear();
 
-        self.vacated.clear();
-        self.vacated.extend_from_slice(&self.pending_vacated);
         self.pending_vacated.clear();
 
         // The previous step's candidates become this step's active list.
@@ -355,12 +398,6 @@ impl World {
             x * self.height + y
         });
     }
-}
-
-impl World {
-    fn index(&self, x: i32, y: i32) -> usize {
-        y as usize * self.width + x as usize
-    }
 
     fn index_usize(&self, x: usize, y: usize) -> usize {
         y * self.width + x
@@ -372,14 +409,6 @@ impl World {
 
     fn wrap_y(&self, y: i32) -> usize {
         wrap(y, self.height)
-    }
-
-    fn byte(&self, x: i32, y: i32) -> u8 {
-        if x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
-            return 0;
-        }
-
-        self.data[self.index(x, y)]
     }
 
     fn byte_wrapped(&self, x: i32, y: i32) -> u8 {
