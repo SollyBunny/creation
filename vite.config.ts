@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { defineConfig, type Plugin } from "vite";
-import type { WebSocketServer } from "ws";
+import { type WebSocketServer } from "ws";
 
 const pathAbs = (...args: string[]) => path.resolve(import.meta.dirname, ...args);
 
@@ -167,7 +167,7 @@ function wasmPlugin(): Plugin {
 	}
 
 	async function rebuild() {
-		const newStamp = await fingerprint();
+        const newStamp = await fingerprint();
 
 		let oldStamp: string | undefined;
 
@@ -240,12 +240,10 @@ function wasmPlugin(): Plugin {
 					await working;
 					if (!["change", "add", "unlink"].includes(event)) return;
 					if (file.split(path.sep).includes("target")) return;
+					if (![".rs", ".toml"].includes(path.extname(file))) return;
+
 					let done!: () => void;
 					working = new Promise<void>((resolve) => (done = resolve));
-
-					if (![".rs", ".toml"].includes(path.extname(file))) {
-						return;
-					}
 
 					if (!(await rebuild())) {
 						done();
@@ -291,5 +289,5 @@ export default defineConfig({
 	build: {
 		outDir: pathAbs("dist"),
 		sourcemap: true,
-	},
+    },
 });

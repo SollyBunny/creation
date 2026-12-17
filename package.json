@@ -1,7 +1,7 @@
 {
 	"type": "module",
 	"scripts": {
-		"dev": "vite",
+		"dev": "vite --configLoader native",
 		"build": "vite build",
 		"run": "node ./dist/index.js",
 		"format": "prettier --write \"**/*.{html,css,js,jsx,mjs,ts,tsx,json,yml,sql}\"",
