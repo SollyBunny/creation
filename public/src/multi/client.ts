@@ -274,7 +274,8 @@ class Client {
 		if (this.world.get(x, y) === block) return;
 		if (this.ws.readyState === WebSocket.OPEN) {
 			this.pendingPlacements.push({ x, y, block });
-		} else {
+        } else {
+            this.world.place(x, y, block);
 			this.poofs.spawn(x, y);
 			this.me.zaps.spawn(x, y);
 		}
