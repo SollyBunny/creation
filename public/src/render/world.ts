@@ -19,6 +19,9 @@ const MATERIALS = {
 const SKY_URL = "/assets/materials/sky.jpg";
 const LAYER_COUNT = Object.keys(MATERIALS).length;
 
+/** World data is uploaded to the GPU in rectangles this large, in blocks. */
+export const WORLD_UPLOAD_CHUNK = { width: 256, height: 256 };
+
 const VERTEX_SHADER = `#version 300 es
 in vec2 a_position;
 void main() {
@@ -90,6 +93,7 @@ interface RenderContext {
 	worldWidth: number;
 	worldHeight: number;
 	worldModified: number;
+	uploadBuffer: Uint8Array;
 	ready: boolean;
 	uniforms: {
 		resolution: WebGLUniformLocation | null;
@@ -186,6 +190,7 @@ function createState(gl: WebGL2RenderingContext) {
 		worldWidth: 0,
 		worldHeight: 0,
 		worldModified: NaN,
+		uploadBuffer: new Uint8Array(0),
 		ready: false,
 		uniforms: {
 			resolution: gl.getUniformLocation(program, "u_resolution"),
@@ -240,19 +245,61 @@ function createState(gl: WebGL2RenderingContext) {
 function uploadWorld(gl: WebGL2RenderingContext, state: RenderContext, world: World) {
 	const { width, height, data } = world;
 	gl.bindTexture(gl.TEXTURE_2D, state.worldTex);
-	if (
-		state.worldWidth === width &&
-		state.worldHeight === height &&
-		world.modified !== state.worldModified
-	) {
-		gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, data);
-		state.worldModified = world.modified;
-	} else {
-		gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, width, height, 0, gl.RED, gl.UNSIGNED_BYTE, data);
+
+	// Allocate (or reallocate) the texture once, then fill it a rectangle at a
+	// time so a large world never needs one huge contiguous upload. Uploading
+	// zeroes first marks the texture as initialized, so the driver doesn't
+	// have to lazily clear it on the first partial upload.
+	const resized = state.worldWidth !== width || state.worldHeight !== height;
+	if (resized) {
+		gl.texImage2D(
+			gl.TEXTURE_2D,
+			0,
+			gl.R8,
+			width,
+			height,
+			0,
+			gl.RED,
+			gl.UNSIGNED_BYTE,
+			new Uint8Array(width * height),
+		);
 		state.worldWidth = width;
 		state.worldHeight = height;
-		state.worldModified = world.modified;
+	} else if (world.modified === state.worldModified) {
+		return;
 	}
+
+	const chunkWidth = Math.min(WORLD_UPLOAD_CHUNK.width, width);
+	const chunkHeight = Math.min(WORLD_UPLOAD_CHUNK.height, height);
+	const needed = chunkWidth * chunkHeight;
+	if (state.uploadBuffer.length < needed) state.uploadBuffer = new Uint8Array(needed);
+	const buffer = state.uploadBuffer;
+
+	for (let cy = 0; cy < height; cy += chunkHeight) {
+		const h = Math.min(chunkHeight, height - cy);
+		for (let cx = 0; cx < width; cx += chunkWidth) {
+			const w = Math.min(chunkWidth, width - cx);
+			// World rows are `width` bytes apart; WebGL expects the chunk's rows
+			// packed tightly, so stage each row before uploading the rectangle.
+			for (let y = 0; y < h; ++y) {
+				const from = (cy + y) * width + cx;
+				buffer.set(data.subarray(from, from + w), y * w);
+			}
+			gl.texSubImage2D(
+				gl.TEXTURE_2D,
+				0,
+				cx,
+				cy,
+				w,
+				h,
+				gl.RED,
+				gl.UNSIGNED_BYTE,
+				buffer.subarray(0, w * h),
+			);
+		}
+	}
+
+	state.worldModified = world.modified;
 }
 
 function splitViewport(

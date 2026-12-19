@@ -175,7 +175,7 @@ class Client {
 			case "update": {
 				const data = payload.update;
 				if (data.updates.length) this.applyUpdate(data.updates);
-				if (data.step) this.world.step();
+				if (data.step) void this.world.step();
 				break;
 			}
 			case "placement": {
@@ -290,7 +290,7 @@ class Client {
 		if (this.ws.readyState !== WebSocket.OPEN) {
 			this.worldAccumulator += dt;
 			if (this.worldAccumulator >= WORLD_STEP_MS) {
-				this.world.step();
+				void this.world.step();
 				this.worldAccumulator %= WORLD_STEP_MS;
 			}
 			return;

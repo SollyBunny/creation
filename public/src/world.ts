@@ -1,3 +1,4 @@
+import "./node-wasm-shim.ts";
 import init, { main } from "./wasm/tile_simulation_wasm.js";
 export { Block, World } from "./wasm/tile_simulation_wasm.js";
 
@@ -12,4 +13,6 @@ if (typeof process !== "undefined") {
 	await init();
 }
 
-main();
+// `main` starts the rayon pool used by `World.step()`. It must finish before
+// any step is issued, otherwise the worker hand-off never completes.
+await main();
