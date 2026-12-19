@@ -1,9 +1,16 @@
 use js_sys::Uint8Array;
 use wasm_bindgen::prelude::*;
+use wasm_bindgen_rayon::init_thread_pool;
+use rayon::spawn;
 
 #[wasm_bindgen(start)]
-pub fn main() {
+pub fn start() {
     console_error_panic_hook::set_once();
+}
+
+#[wasm_bindgen]
+pub async fn main() {
+    init_thread_pool(4).await.unwrap();
 }
 
 #[wasm_bindgen]
@@ -150,7 +157,7 @@ pub struct World {
 
     pending_places: Vec<PendingPlace>,
 
-    sim: WorldSim,
+    sim: Option<WorldSim>,
 }
 
 #[wasm_bindgen]
@@ -179,31 +186,33 @@ impl World {
             None => vec![0; len as usize],
         };
 
+        let mut sim = WorldSim {
+            width: width as usize,
+            height: height as usize,
+            data: data.to_owned(),
+
+            queued: vec![0; len as usize],
+
+            work: Vec::new(),
+            active: Vec::new(),
+            vacated: Vec::new(),
+            pending_vacated: Vec::new(),
+
+            candidate_mark: vec![0; len as usize],
+            next_active: Vec::new(),
+            moved_cells: Vec::new(),
+        };
+
+        sim.scan();
+
         let mut world = World {
             width: width as usize,
             height: height as usize,
             modified: 0,
             pending_places: Vec::new(),
-            sim: WorldSim {
-                width: width as usize,
-                height: height as usize,
-                data: data.to_owned(),
-
-                queued: vec![0; len as usize],
-
-                work: Vec::new(),
-                active: Vec::new(),
-                vacated: Vec::new(),
-                pending_vacated: Vec::new(),
-
-                candidate_mark: vec![0; len as usize],
-                next_active: Vec::new(),
-                moved_cells: Vec::new(),
-            },
+            sim: Some(sim),
             data,
         };
-
-        world.sim.scan();
 
         if make_platform {
             for x in -4..4 {
@@ -265,11 +274,33 @@ impl World {
         block_of(self.data[i as usize])
     }
 
+
     #[wasm_bindgen]
-    pub fn step(&mut self) {
+    pub async fn step(&mut self) -> Result<(), JsValue> {
+        let mut sim = self.sim.take()
+            .ok_or_else(|| JsValue::from_str("Simulation already running"))?;
+
         let pending_places = std::mem::take(&mut self.pending_places);
-        self.sim.step(pending_places);
-        self.data = self.sim.data.clone();
+
+        let (tx, rx) = async_channel::bounded(1);
+
+        spawn(move || {
+            sim.step(pending_places);
+            let _ = tx.try_send(sim);
+        });
+
+        self.sim = Some(
+            rx.recv().await
+                .map_err(|_| JsValue::from_str("Worker failed"))?
+        );
+
+        self.data = self.sim.as_ref().unwrap().data.clone();
+
+        for PendingPlace { i, byte } in &self.pending_places {
+            self.data[*i] = *byte;
+        }
+
+        Ok(())
     }
 }
 
